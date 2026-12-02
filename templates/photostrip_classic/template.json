@@ -1,0 +1,61 @@
+{
+  "template_id": "photostrip_classic",
+  "name": "Photostrip Dọc 4 Ảnh (Classic)",
+  "layout_type": "photostrip",
+  "canvas_width": 900,
+  "canvas_height": 2700,
+  "background_color": "#0B192C",
+  "photo_count": 4,
+  "spacing": 32,
+  "photo_border_width": 8,
+  "photo_border_color": "#FFFFFF",
+  "overlay_file": "overlay.png",
+  "logo_box": [
+    375,
+    2275,
+    150,
+    150
+  ],
+  "title_pos": [
+    450,
+    2465
+  ],
+  "title_font_size": 42,
+  "title_color": "#FFFFFF",
+  "date_pos": [
+    450,
+    2540
+  ],
+  "date_font_size": 26,
+  "date_color": "#7DD3FC",
+  "slots": [
+    {
+      "x": 70,
+      "y": 140,
+      "width": 760,
+      "height": 500,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 70,
+      "y": 672,
+      "width": 760,
+      "height": 500,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 70,
+      "y": 1204,
+      "width": 760,
+      "height": 500,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 70,
+      "y": 1736,
+      "width": 760,
+      "height": 500,
+      "fit_mode": "cover"
+    }
+  ]
+}

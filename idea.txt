@@ -1,0 +1,525 @@
+# PROJECT: DIGITAL PHOTOBOOTH – PHẦN MỀM CHỤP ẢNH TỰ ĐỘNG VÀ NHẬN ẢNH QUA QR CODE
+
+## 1. VAI TRÒ VÀ MỤC TIÊU
+
+Bạn là một Senior Software Engineer chuyên phát triển ứng dụng Desktop bằng Python, xử lý hình ảnh, điều khiển camera và xây dựng hệ thống chia sẻ ảnh.
+
+Tôi muốn bạn trực tiếp thiết kế, lập trình và hoàn thiện một phần mềm Digital Photobooth chạy trên Windows 11.
+
+Đây là phần mềm phục vụ các sự kiện, hoạt động câu lạc bộ sinh viên và sự kiện offline.
+
+Mục tiêu là tạo một hệ thống Photobooth có trải nghiệm tương tự các máy Photobooth chuyên nghiệp:
+
+- Người dùng đứng trước camera.
+- Bấm nút START để bắt đầu một lượt chụp.
+- Phần mềm tự động đếm ngược và chụp 4 bức ảnh liên tiếp.
+- Khoảng cách giữa hai lần chụp mặc định là 5 giây.
+- Tự động ghép ảnh vào một template được thiết kế trước.
+- Tự động tạo mã QR riêng cho từng lượt chụp.
+- Người dùng quét QR bằng điện thoại để xem và tải ảnh của mình.
+
+**YÊU CẦU QUAN TRỌNG:**
+
+Chỉ phát triển MỘT phần mềm duy nhất, có kiến trúc hỗ trợ nhiều loại camera.
+
+Việc triển khai phải chia thành HAI GIAI ĐOẠN KIỂM THỬ:
+
+1. Giai đoạn 1: Sử dụng điện thoại Android làm camera để phát triển và kiểm thử toàn bộ phần mềm.
+2. Giai đoạn 2: Bổ sung khả năng kết nối máy ảnh DSLR Canon EOS 650D.
+
+Phải triển khai hoàn chỉnh giai đoạn 1 trước. Sau đó mới chuyển sang giai đoạn 2.
+
+Không được tạo hai ứng dụng riêng biệt. Không được viết lại phần mềm từ đầu khi chuyển từ điện thoại sang máy ảnh.
+
+## 2. CÔNG NGHỆ ĐỀ XUẤT
+
+Sử dụng các công nghệ ưu tiên miễn phí:
+
+- Ngôn ngữ: Python.
+- Giao diện Desktop: PySide6.
+- Xử lý hình ảnh: OpenCV và Pillow.
+- Camera Webcam: OpenCV VideoCapture.
+- Tạo mã QR: qrcode.
+- Backend chia sẻ ảnh: Flask hoặc FastAPI.
+- Máy chủ chia sẻ ảnh LAN: Waitress hoặc giải pháp tương đương tương thích Windows.
+- Lưu dữ liệu: File System và JSON hoặc SQLite.
+- Kiểm thử: pytest.
+
+Ưu tiên Python 3.11 hoặc 3.12 để đảm bảo tương thích với thư viện.
+
+Chỉ sử dụng các thư viện miễn phí và có giấy phép sử dụng phù hợp. Không phụ thuộc vào phần mềm Photobooth trả phí như LumaBooth hoặc dslrBooth.
+
+## 3. KIẾN TRÚC TỔNG THỂ
+
+Thiết kế phần mềm theo kiến trúc module, dễ nâng cấp và thay thế thiết bị camera.
+
+Tạo một lớp trừu tượng CameraProvider với các chức năng:
+
+- connect(): Kết nối camera.
+- disconnect(): Ngắt kết nối.
+- get_frame(): Lấy hình ảnh Live View.
+- capture_photo(): Chụp và trả về ảnh.
+- is_connected(): Kiểm tra trạng thái kết nối.
+- get_camera_info(): Lấy thông tin thiết bị.
+
+Triển khai hai camera provider riêng biệt:
+
+A. WebcamCameraProvider:
+- Dùng cho điện thoại Android truyền hình ảnh qua phần mềm webcam như Camo hoặc DroidCam.
+- Laptop nhận điện thoại như một webcam.
+- Sử dụng OpenCV để truy cập nguồn camera.
+- Có khả năng hiển thị hình ảnh trực tiếp.
+- Khi chụp, lấy một frame từ camera và lưu thành ảnh tĩnh.
+
+B. Canon650DProvider:
+- Dành cho máy ảnh Canon EOS 650D kết nối với laptop qua USB.
+- Nghiên cứu phương án điều khiển camera phù hợp với model này.
+- Ưu tiên Canon EDSDK nếu có thể sử dụng hợp pháp và đáp ứng điều kiện kỹ thuật.
+- Có thể xem xét digiCamControl hoặc giải pháp tương đương nếu xác nhận hỗ trợ Canon 650D.
+- Phải hỗ trợ điều khiển chụp thực tế và tải ảnh gốc từ máy ảnh về laptop.
+- Không được giả lập việc chụp ảnh DSLR bằng cách lấy frame webcam rồi tuyên bố là đã tích hợp DSLR.
+
+Cả hai provider phải sử dụng chung giao diện, chức năng chụp, hệ thống template, lưu trữ và QR.
+
+## 4. GIAO DIỆN NGƯỜI DÙNG
+
+Thiết kế giao diện hiện đại, đẹp mắt, mang phong cách Photobooth chuyên nghiệp.
+
+Ngôn ngữ: Tiếng Việt.
+
+Màu sắc: Có thể dùng xanh đậm, trắng, xanh dương nhạt hoặc tùy chỉnh theo sự kiện.
+
+Giao diện cần tối ưu cho màn hình laptop, độ phân giải từ 1366x768 trở lên.
+
+Có hai chế độ:
+
+### 4.1. Chế độ khách (Kiosk Mode)
+
+Đây là giao diện mà người tham gia sự kiện trực tiếp sử dụng.
+
+Màn hình chính gồm:
+
+- Logo sự kiện hoặc câu lạc bộ.
+- Tên chương trình.
+- Hình ảnh camera Live View.
+- Nút START PHOTOBOOTH nổi bật.
+- Hướng dẫn khách đứng đúng vị trí.
+- Hướng dẫn tạo dáng.
+
+Sau khi bấm START, giao diện chuyển sang chế độ chụp ảnh.
+
+### 4.2. Chế độ quản trị (Admin Mode)
+
+Cho phép ban tổ chức cấu hình:
+
+- Chọn camera.
+- Kiểm tra kết nối.
+- Xem Live View.
+- Số lượng ảnh trong mỗi lượt.
+- Thời gian đếm ngược.
+- Khoảng cách giữa các ảnh.
+- Chọn template.
+- Tùy chỉnh tên sự kiện.
+- Chọn thư mục lưu ảnh.
+- Cấu hình chia sẻ QR.
+- Xem lịch sử các lượt chụp.
+- Kiểm tra trạng thái máy chủ chia sẻ ảnh.
+
+Chế độ khách không được truy cập các thiết lập quản trị.
+
+## 5. CHỨC NĂNG CHỤP ẢNH TỰ ĐỘNG
+
+Đây là chức năng quan trọng nhất.
+
+Mặc định:
+
+- Số lượng ảnh: 4.
+- Thời gian đếm ngược ban đầu: 3 giây.
+- Khoảng cách giữa hai lần chụp: 5 giây.
+
+Quy trình:
+
+Bước 1: Khách bấm START.
+
+Bước 2: Hiện màn hình đếm ngược:
+
+3 → 2 → 1 → CHỤP!
+
+Bước 3: Camera chụp ảnh số 1.
+
+Bước 4: Chờ 5 giây rồi chụp ảnh số 2.
+
+Bước 5: Tiếp tục cho đến khi hoàn thành ảnh số 3 và số 4.
+
+Trong thời gian chờ, hiển thị hướng dẫn tạo dáng và số thứ tự ảnh tiếp theo.
+
+Ví dụ:
+- PHOTO 1/4.
+- PHOTO 2/4.
+- PHOTO 3/4.
+- PHOTO 4/4.
+
+Có hiệu ứng chuyển cảnh và âm thanh đếm ngược nếu có thể.
+
+Sau khi hoàn thành, chuyển sang màn hình xem kết quả.
+
+Yêu cầu:
+- Không cho phép người dùng bấm START nhiều lần trong cùng một phiên.
+- Không được chụp trùng ảnh ngoài ý muốn.
+- Nếu camera mất kết nối trong quá trình chụp, phải có thông báo lỗi.
+- Không được xóa ảnh đã chụp khi xảy ra lỗi.
+- Có chức năng chụp lại nếu khách không hài lòng, do quản trị viên cho phép.
+- Thời gian và số lượng ảnh phải có thể tùy chỉnh.
+
+## 6. HỆ THỐNG XỬ LÝ VÀ GHÉP ẢNH
+
+Sau khi chụp đủ 4 ảnh:
+
+Tự động:
+1. Lấy 4 ảnh gốc.
+2. Resize và căn chỉnh ảnh theo template.
+3. Ghép ảnh vào layout.
+4. Thêm logo câu lạc bộ.
+5. Thêm tên sự kiện.
+6. Thêm ngày tổ chức.
+7. Xuất ảnh hoàn chỉnh.
+
+Tạo tối thiểu hai layout:
+
+- Layout 1: Photostrip dọc gồm 4 ảnh xếp từ trên xuống dưới.
+- Layout 2: Layout 2x2 gồm 4 ảnh.
+
+Yêu cầu thiết kế:
+- Có thể sử dụng template PNG có nền trong suốt.
+- Cho phép thay đổi template mà không cần sửa code.
+- Không làm méo tỷ lệ ảnh.
+- Hỗ trợ ảnh ngang và ảnh dọc.
+- Ảnh xuất ra chất lượng cao.
+- Cho phép tùy chỉnh màu nền, viền ảnh, khoảng cách và kích thước.
+- Logo và tên sự kiện phải được giữ nguyên vị trí theo template.
+
+Lưu riêng cả 4 ảnh gốc và ảnh đã ghép.
+
+## 7. HỆ THỐNG QR CODE
+
+Đây là chức năng quan trọng thứ hai.
+
+Mỗi lượt chụp phải có một mã QR hoàn toàn riêng biệt.
+
+Ví dụ:
+
+Khách A chụp:
+- Tạo SESSION_A.
+- Lưu ảnh của khách A.
+- Ghép ảnh của khách A.
+- Tạo QR_A.
+
+Khách B chụp:
+- Tạo SESSION_B.
+- Lưu ảnh của khách B.
+- Ghép ảnh của khách B.
+- Tạo QR_B.
+
+Không được sử dụng chung một QR cho tất cả khách nếu mục tiêu là nhận ảnh riêng theo từng lượt.
+
+Khi khách quét QR:
+- Mở một trang web hiển thị ảnh đã ghép.
+- Có nút DOWNLOAD PHOTO.
+- Có thể tải ảnh gốc hoặc ảnh ghép.
+- Trang web tương thích với trình duyệt điện thoại.
+- Không yêu cầu khách phải cài ứng dụng.
+
+### Phương án chia sẻ miễn phí
+
+Ưu tiên triển khai LAN Sharing trước.
+
+Laptop chạy một máy chủ web nội bộ.
+Ảnh được lưu trên laptop.
+Mỗi phiên chụp có một URL riêng.
+QR chứa URL của phiên tương ứng.
+
+Điện thoại khách phải kết nối cùng mạng Wi-Fi với laptop để truy cập.
+
+Lưu ý:
+- Không được tạo QR dẫn đến localhost vì điện thoại khách không thể truy cập localhost của laptop.
+- Phải xác định địa chỉ IP LAN phù hợp.
+- Phải xử lý trường hợp thay đổi IP.
+- Phải kiểm tra Windows Firewall.
+- Không được để người dùng truy cập tùy ý vào thư mục ảnh của các phiên khác.
+- URL phải có token riêng khó đoán.
+- Không bật directory listing.
+
+Tạo kiến trúc ShareProvider để có thể bổ sung Google Drive API hoặc cloud hosting trong tương lai.
+
+Không giả định Google Drive tự động cho phép chia sẻ công khai nếu chưa cấu hình quyền truy cập.
+
+Giao diện quản trị phải hiển thị rõ chế độ chia sẻ đang sử dụng và hướng dẫn kết nối Wi-Fi.
+
+Nếu dùng LAN, phải cảnh báo khách cần cùng mạng Wi-Fi. Không được tuyên bố QR có thể truy cập từ mạng di động khi chưa triển khai hosting Internet.
+
+## 8. CẤU TRÚC LƯU TRỮ
+
+Mỗi sự kiện có một thư mục riêng.
+
+Ví dụ:
+
+Photobooth/
+  events/
+    NITC_Event_2026/
+      session_001/
+        original_01.jpg
+        original_02.jpg
+        original_03.jpg
+        original_04.jpg
+        final_photo.jpg
+        qrcode.png
+        metadata.json
+
+      session_002/
+        original_01.jpg
+        original_02.jpg
+        original_03.jpg
+        original_04.jpg
+        final_photo.jpg
+        qrcode.png
+        metadata.json
+
+metadata.json gồm:
+- Session ID.
+- Thời gian chụp.
+- Camera sử dụng.
+- Số lượng ảnh.
+- Tên template.
+- Đường dẫn ảnh.
+- URL chia sẻ.
+- Trạng thái hoàn thành.
+
+Phải đảm bảo dữ liệu không bị ghi đè giữa các khách.
+
+## 9. GIAI ĐOẠN 1 – TRIỂN KHAI VÀ KIỂM THỬ BẰNG ĐIỆN THOẠI
+
+ĐÂY LÀ GIAI ĐOẠN PHẢI THỰC HIỆN ĐẦU TIÊN.
+
+Thiết bị:
+- Điện thoại Android, ưu tiên Xiaomi Redmi 12.
+- Laptop Windows 11.
+- Dây USB hoặc kết nối Wi-Fi.
+- Ứng dụng webcam như Camo hoặc DroidCam.
+
+Yêu cầu triển khai:
+
+1. Kết nối điện thoại với laptop thông qua ứng dụng webcam.
+2. Laptop nhận diện điện thoại như một camera.
+3. Phần mềm Photobooth hiển thị Live View.
+4. Người dùng bấm START.
+5. Phần mềm lấy hình ảnh từ camera điện thoại.
+6. Chụp tự động 4 frame tại 4 thời điểm khác nhau, cách nhau 5 giây.
+7. Lưu 4 ảnh riêng biệt.
+8. Tự động ghép 4 ảnh.
+9. Tạo QR riêng cho lượt chụp.
+10. Dùng một điện thoại thứ hai quét QR.
+11. Kiểm tra trang tải ảnh.
+12. Tải ảnh về điện thoại thành công.
+
+Chú ý:
+
+Ở giai đoạn này, sử dụng hình ảnh video từ webcam làm nguồn và trích xuất frame để tạo ảnh tĩnh.
+
+Không bắt buộc phải điều khiển nút chụp gốc của điện thoại.
+
+Mục đích của giai đoạn này là thử nghiệm toàn bộ hệ thống, giao diện, logic chụp ảnh, xử lý ảnh, lưu trữ và chia sẻ QR.
+
+### Các bài kiểm thử bắt buộc
+
+TEST 1 – Camera:
+- Kết nối được điện thoại.
+- Hiển thị hình ảnh trực tiếp.
+- Thay đổi được nguồn camera.
+- Có thông báo khi mất kết nối.
+
+TEST 2 – Chụp ảnh:
+- Bấm START chỉ bắt đầu một phiên.
+- Đếm ngược đúng 3 giây.
+- Chụp đủ 4 ảnh.
+- Khoảng cách giữa các lần chụp đúng 5 giây.
+- Không xảy ra chụp trùng.
+
+TEST 3 – Ghép ảnh:
+- Đủ 4 ảnh.
+- Không bị mất ảnh.
+- Không bị méo tỷ lệ.
+- Template đúng vị trí.
+- Ảnh xuất ra đúng chất lượng.
+
+TEST 4 – QR:
+- Tạo QR sau mỗi phiên.
+- Hai phiên khác nhau phải có hai QR khác nhau.
+- Quét QR bằng điện thoại thứ hai.
+- Hiển thị đúng ảnh của phiên tương ứng.
+- Tải ảnh thành công.
+
+TEST 5 – Độ ổn định:
+- Thử liên tục tối thiểu 20 phiên.
+- Kiểm tra không ghi đè ảnh.
+- Kiểm tra không rò rỉ ảnh giữa các phiên.
+- Kiểm tra lỗi mất kết nối.
+- Kiểm tra bộ nhớ và tốc độ xử lý.
+
+Chỉ khi giai đoạn 1 hoạt động ổn định mới chuyển sang giai đoạn 2.
+
+## 10. GIAI ĐOẠN 2 – TRIỂN KHAI VÀ KIỂM THỬ BẰNG CANON EOS 650D
+
+Sau khi hoàn thiện và kiểm thử điện thoại, tiến hành bổ sung khả năng kết nối máy ảnh DSLR.
+
+Thiết bị:
+- Canon EOS 650D.
+- Lens phù hợp, ưu tiên 18-55mm.
+- Laptop Windows 11.
+- Dây USB Mini-B truyền dữ liệu.
+- Pin dự phòng hoặc nguồn điện phù hợp.
+
+Yêu cầu:
+
+1. Kết nối Canon 650D với laptop qua USB.
+2. Phần mềm nhận diện model máy ảnh.
+3. Hiển thị trạng thái kết nối.
+4. Hỗ trợ Live View nếu phương thức kết nối cho phép.
+5. Cho phép điều khiển chụp từ phần mềm.
+6. Chụp ảnh thật từ cảm biến DSLR.
+7. Tự động tải file ảnh về laptop.
+8. Lưu ảnh gốc chất lượng cao.
+9. Truyền ảnh sang hệ thống xử lý chung.
+10. Ghép ảnh và tạo QR giống giai đoạn 1.
+
+Ở giai đoạn này, phải sử dụng file ảnh thực tế từ Canon 650D, không sử dụng frame video webcam thay thế.
+
+### Các bài kiểm thử DSLR
+
+TEST 1 – Kết nối:
+- Nhận diện Canon 650D.
+- Không bị xung đột phần mềm điều khiển camera.
+- Có thể ngắt và kết nối lại.
+
+TEST 2 – Điều khiển:
+- Bấm chụp từ ứng dụng.
+- Camera thực hiện chụp thật.
+- Ảnh được truyền về laptop.
+- Có khả năng xử lý lỗi khi truyền ảnh.
+
+TEST 3 – Chụp liên tục:
+- Bấm START.
+- Đếm ngược.
+- Chụp đủ 4 ảnh.
+- Khoảng cách 5 giây.
+- Không bị treo hoặc mất ảnh.
+
+TEST 4 – Xử lý:
+- Ghép ảnh.
+- Tạo template.
+- Tạo QR.
+- Quét và tải ảnh bằng điện thoại.
+
+TEST 5 – Độ ổn định:
+- Thử liên tục ít nhất 20 lượt.
+- Theo dõi nhiệt độ, pin và dung lượng lưu trữ.
+- Kiểm tra thời gian truyền file.
+- Kiểm tra ảnh có đúng chất lượng máy ảnh không.
+
+Nếu Canon 650D không được hỗ trợ bởi giải pháp điều khiển đang chọn, phải báo cáo rõ nguyên nhân và đưa ra phương án thay thế. Không được giả vờ rằng tính năng đã hoạt động.
+
+## 11. YÊU CẦU VỀ GIAO DIỆN VÀ TRẢI NGHIỆM
+
+Phần mềm phải có phong cách như một Photobooth thương mại.
+
+Ưu tiên:
+- Giao diện hiện đại.
+- Nút START lớn.
+- Hiệu ứng countdown.
+- Chuyển màn hình mượt.
+- Hiển thị số thứ tự ảnh.
+- Có âm thanh chụp.
+- Có màn hình PREVIEW.
+- Có màn hình QR hoàn thành.
+- Tự động quay về màn hình START sau khi kết thúc một phiên.
+- Có thể chạy Fullscreen.
+
+Không sử dụng giao diện mặc định đơn điệu của Python.
+
+Thiết kế có thể thay đổi theo sự kiện mà không phải sửa logic.
+
+## 12. YÊU CẦU CHẤT LƯỢNG MÃ NGUỒN
+
+- Chia code thành nhiều module.
+- Không viết toàn bộ chương trình trong một file Python.
+- Có chú thích cho các chức năng quan trọng.
+- Có kiểm tra lỗi.
+- Có logging.
+- Không để chương trình bị treo khi camera mất kết nối.
+- Xử lý các tác vụ camera và xử lý ảnh không làm đóng băng giao diện.
+- Sử dụng Thread hoặc QThread khi cần.
+- Không hardcode đường dẫn tuyệt đối.
+- Không hardcode API key hoặc mật khẩu.
+- Có file config để tùy chỉnh.
+- Có requirements.txt.
+- Có README hướng dẫn cài đặt và chạy bằng tiếng Việt.
+- Có file BAT để khởi chạy nhanh.
+- Có bộ test tự động.
+- Có cơ chế sao lưu ảnh nếu phiên chụp gặp lỗi.
+
+## 13. CÁC SẢN PHẨM CẦN BÀN GIAO
+
+Sau khi hoàn thành cần cung cấp:
+
+1. Source code đầy đủ.
+2. Cấu trúc thư mục rõ ràng.
+3. requirements.txt.
+4. README tiếng Việt.
+5. File chạy ứng dụng.
+6. File cấu hình.
+7. Template ảnh mẫu.
+8. Hướng dẫn kết nối điện thoại.
+9. Hướng dẫn kết nối Canon 650D.
+10. Hướng dẫn test QR trên điện thoại.
+11. Báo cáo các tính năng đã hoàn thành và chưa hoàn thành.
+
+Nếu có thể, đóng gói thành file EXE để chạy trên Windows mà không cần mở VS Code.
+
+## 14. CÁCH LÀM VIỆC BẮT BUỘC
+
+Tôi không muốn bạn chỉ đưa ra hướng dẫn hoặc ví dụ code.
+
+Tôi muốn bạn trực tiếp tạo project và viết mã nguồn hoàn chỉnh.
+
+Thực hiện theo trình tự:
+
+BƯỚC 1:
+Phân tích yêu cầu, xác định kiến trúc và cấu trúc project.
+
+BƯỚC 2:
+Tạo project và triển khai đầy đủ giai đoạn điện thoại trước.
+
+BƯỚC 3:
+Chạy kiểm thử, sửa lỗi và đảm bảo toàn bộ chức năng giai đoạn điện thoại hoạt động.
+
+BƯỚC 4:
+Tạo tài liệu hướng dẫn người dùng kiểm tra bằng Redmi 12.
+
+BƯỚC 5:
+Sau khi hoàn thành giai đoạn điện thoại, mới bổ sung Canon 650D vào hệ thống hiện tại.
+
+BƯỚC 6:
+Kiểm thử riêng phần điều khiển máy ảnh và kiểm thử lại toàn bộ quy trình Photobooth bằng DSLR.
+
+Không được bỏ qua các giai đoạn kiểm thử.
+
+Không được chỉ tạo giao diện giả mà không có chức năng thật.
+
+Không được tuyên bố tính năng hoạt động khi chưa kiểm tra.
+
+Nếu thiếu thiết bị vật lý, hãy xây dựng Mock Camera để kiểm thử logic, đồng thời ghi rõ phần nào chưa thể kiểm tra bằng phần cứng thực tế.
+
+Nếu gặp vấn đề kỹ thuật, hãy tìm phương án thay thế miễn phí và giải thích rõ ưu, nhược điểm.
+
+**ƯU TIÊN CAO NHẤT: HOÀN THIỆN PHẦN MỀM DÙNG ĐIỆN THOẠI TRƯỚC, SAU ĐÓ MỚI MỞ RỘNG SANG CANON 650D.**
+
+Hãy bắt đầu bằng việc phân tích yêu cầu, đưa ra giải pháp tối ưu nhất. 

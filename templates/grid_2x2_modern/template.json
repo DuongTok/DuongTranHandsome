@@ -1,0 +1,61 @@
+{
+  "template_id": "grid_2x2_modern",
+  "name": "Lưới 2x2 Ngang (Modern Blue)",
+  "layout_type": "grid_2x2",
+  "canvas_width": 1800,
+  "canvas_height": 1200,
+  "background_color": "#F8FAFC",
+  "photo_count": 4,
+  "spacing": 36,
+  "photo_border_width": 8,
+  "photo_border_color": "#0EA5E9",
+  "overlay_file": "overlay.png",
+  "logo_box": [
+    64,
+    30,
+    126,
+    126
+  ],
+  "title_pos": [
+    216,
+    46
+  ],
+  "title_font_size": 46,
+  "title_color": "#0B192C",
+  "date_pos": [
+    216,
+    108
+  ],
+  "date_font_size": 26,
+  "date_color": "#0284C7",
+  "slots": [
+    {
+      "x": 64,
+      "y": 190,
+      "width": 814,
+      "height": 458,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 922,
+      "y": 190,
+      "width": 814,
+      "height": 458,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 64,
+      "y": 684,
+      "width": 814,
+      "height": 458,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 922,
+      "y": 684,
+      "width": 814,
+      "height": 458,
+      "fit_mode": "cover"
+    }
+  ]
+}

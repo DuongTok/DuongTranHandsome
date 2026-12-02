@@ -1,0 +1,37 @@
+{
+  "event_name": "DIGITAL PHOTOBOOTH 2026",
+  "event_folder": "NITC_Event_2026",
+  "event_date": "2026-12-01",
+  "storage_root": "Photobooth",
+  "templates_dir": "templates",
+  "logo_path": "assets/logo_default.png",
+  "active_template_id": "photostrip_classic",
+  "camera": {
+    "provider_type": "webcam",
+    "device_index": 1,
+    "frame_width": 1280,
+    "frame_height": 720,
+    "mirror_preview": false
+  },
+  "capture": {
+    "photo_count": 4,
+    "initial_countdown_sec": 3,
+    "interval_sec": 5,
+    "allow_retake": true,
+    "auto_return_sec": 45,
+    "sound_enabled": true
+  },
+  "sharing": {
+    "mode": "lan",
+    "port": 8080,
+    "manual_ip": "",
+    "wifi_ssid": "",
+    "wifi_password": ""
+  },
+  "ui": {
+    "fullscreen": false,
+    "admin_pin": "1234",
+    "accent_color": "#0EA5E9",
+    "primary_dark": "#0B192C"
+  }
+}
