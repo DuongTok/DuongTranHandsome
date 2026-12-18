@@ -5,7 +5,7 @@
   "storage_root": "Photobooth",
   "templates_dir": "templates",
   "logo_path": "assets/logo_default.png",
-  "active_template_id": "photostrip_classic",
+  "active_template_id": "prom_night_1",
   "camera": {
     "provider_type": "canon",
     "canon_backend": "digicamcontrol",
@@ -18,7 +18,7 @@
     "frame_height": 720
   },
   "capture": {
-    "photo_count": 4,
+    "photo_count": 3,
     "initial_countdown_sec": 3,
     "interval_sec": 5,
     "allow_retake": true,
