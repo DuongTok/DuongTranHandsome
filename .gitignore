@@ -12,10 +12,11 @@ logs/
 Photobooth/
 *.log
 
-# Build artifacts
+# Build artifacts & downloaded binaries
 build/
 dist/
 *.spec
+tools/cloudflared.exe
 
 # OS / IDE
 .DS_Store

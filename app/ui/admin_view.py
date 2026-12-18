@@ -1,4 +1,4 @@
-"""Admin Mode configuration, camera switcher (with Canon 650D Stage-2 UI), and monitoring."""
+"""Admin Mode configuration: Canon-only DSLR controls, Frame management, Public QR & History."""
 
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
-    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -31,18 +30,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.camera.webcam_provider import WebcamCameraProvider
 from app.core.config import AppConfig
 from app.core.models import TemplateConfig
 from app.core.session_manager import SessionManager
-from app.sharing.base import ShareProvider
+from app.sharing.lan_server import LanShareProvider
 
 
 class AdminView(QWidget):
-    """Organizer dashboard widget with real-time Guest Window controls and settings."""
+    """Organizer dashboard dedicated to Canon DSLR, multi-frame templates, and Public QR."""
 
     config_saved = Signal(object)  # AppConfig
     camera_reconnect_requested = Signal(object)  # AppConfig
+    launch_digicam_requested = Signal()
+    restart_tunnel_requested = Signal()
+    reload_templates_requested = Signal()
     show_guest_requested = Signal()
     toggle_guest_fullscreen_requested = Signal()
     move_guest_screen2_requested = Signal()
@@ -53,7 +54,7 @@ class AdminView(QWidget):
         config: AppConfig,
         templates: dict[str, TemplateConfig],
         session_manager: SessionManager,
-        share_provider: ShareProvider,
+        share_provider: LanShareProvider,
         config_path: Path | None = None,
         parent=None,
     ) -> None:
@@ -71,12 +72,11 @@ class AdminView(QWidget):
         root.setContentsMargins(20, 16, 20, 18)
         root.setSpacing(12)
 
-        # Header bar
         top = QHBoxLayout()
         top.setSpacing(10)
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
-        title = QLabel("⚙ BẢNG ĐIỀU KHIỂN QUẢN TRỊ (ADMIN)")
+        title = QLabel("⚙ BẢNG ĐIỀU KHIỂN QUẢN TRỊ (CANON PHOTOBOOTH)")
         title.setStyleSheet("font-size: 20px; font-weight: 900; color: #FFFFFF;")
         self.guest_state_label = QLabel("Trạng thái Cửa sổ Khách: Đang chờ ở màn hình START")
         self.guest_state_label.setStyleSheet("font-size: 13px; font-weight: 600; color: #7DD3FC;")
@@ -113,131 +113,84 @@ class AdminView(QWidget):
         self.tabs = QTabWidget()
         root.addWidget(self.tabs, 1)
 
-        self._build_camera_tab()
+        self._build_canon_camera_tab()
         self._build_capture_event_tab()
         self._build_sharing_tab()
         self._build_history_tab()
 
-    def _build_camera_tab(self) -> None:
+    def _build_canon_camera_tab(self) -> None:
         tab = QWidget()
         layout = QHBoxLayout(tab)
         layout.setSpacing(18)
 
         left = QFrame()
         left.setObjectName("Card")
-        left_v = QVBoxLayout(left)
-        left_v.setContentsMargins(18, 18, 18, 18)
-        left_v.setSpacing(12)
+        lv = QVBoxLayout(left)
+        lv.setContentsMargins(18, 18, 18, 18)
+        lv.setSpacing(12)
 
-        top_form = QFormLayout()
-        top_form.setSpacing(10)
-        self.provider_combo = QComboBox()
-        self.provider_combo.addItem("Điện thoại / Webcam (Camo, DroidCam, USB)", "webcam")
-        self.provider_combo.addItem("Máy ảnh DSLR Canon EOS 650D (Giai đoạn 2)", "canon650d")
-        self.provider_combo.addItem("Mock Camera (Kiểm thử không cần phần cứng)", "mock")
-        self.provider_combo.currentIndexChanged.connect(self._on_provider_changed)
-        top_form.addRow("Loại Camera:", self.provider_combo)
-        left_v.addLayout(top_form)
+        hdr = QLabel("📷 MÁY ẢNH CANON EOS (USB + digiCamControl)")
+        hdr.setStyleSheet("font-size: 16px; font-weight: 800; color: #38BDF8;")
+        lv.addWidget(hdr)
 
-        # Provider-specific settings stack
-        self.cam_detail_stack = QStackedWidget()
+        form = QFormLayout()
+        form.setSpacing(10)
 
-        # Page 0: Webcam / Camo / DroidCam
-        webcam_page = QWidget()
-        wf = QFormLayout(webcam_page)
-        wf.setContentsMargins(0, 4, 0, 4)
-        wf.setSpacing(10)
-        self.device_combo = QComboBox()
-        self.device_combo.activated.connect(lambda _idx: self._apply_camera())
-        self.scan_cam_btn = QPushButton("🔍 Quét lại camera")
-        self.scan_cam_btn.setObjectName("SecondaryButton")
-        self.scan_cam_btn.clicked.connect(self._on_scan_clicked)
+        self.digicam_url_edit = QLineEdit()
+        self.digicam_url_edit.setPlaceholderText("http://127.0.0.1:5513")
 
-        self.width_spin = QSpinBox()
-        self.width_spin.setRange(320, 3840)
-        self.height_spin = QSpinBox()
-        self.height_spin.setRange(240, 2160)
-        self.mirror_check = QCheckBox("Lật gương Live View và ảnh (Mirror)")
+        self.digicam_dir_edit = QLineEdit()
+        self.digicam_dir_edit.setPlaceholderText("Để trống để tự tìm thư mục digiCamControl")
+        browse_dcc = QPushButton("Chọn thư mục digiCamControl...")
+        browse_dcc.setObjectName("SecondaryButton")
+        browse_dcc.clicked.connect(self._browse_digicam_dir)
 
-        wf.addRow("Thiết bị Webcam:", self.device_combo)
-        wf.addRow("", self.scan_cam_btn)
-        wf.addRow("Chiều rộng (px):", self.width_spin)
-        wf.addRow("Chiều cao (px):", self.height_spin)
-        wf.addRow("", self.mirror_check)
-        self.cam_detail_stack.addWidget(webcam_page)
+        self.timeout_spin = QSpinBox()
+        self.timeout_spin.setRange(5, 60)
+        self.live_view_check = QCheckBox("Bật Live View từ máy ảnh Canon (qua Webserver 5513)")
+        self.mirror_check = QCheckBox("Lật gương Live View (Mirror)")
 
-        # Page 1: Canon EOS 650D Stage-2 UI placeholder (no fake DSLR capture)
-        canon_page = QFrame()
-        canon_page.setObjectName("SoftPanel")
-        cf = QFormLayout(canon_page)
-        cf.setContentsMargins(14, 14, 14, 14)
-        cf.setSpacing(10)
+        form.addRow("URL Webserver digiCamControl:", self.digicam_url_edit)
+        form.addRow("Thư mục cài digiCamControl:", self.digicam_dir_edit)
+        form.addRow("", browse_dcc)
+        form.addRow("Timeout chụp / tải ảnh (giây):", self.timeout_spin)
+        form.addRow("", self.live_view_check)
+        form.addRow("", self.mirror_check)
+        lv.addLayout(form)
 
-        canon_model = QLineEdit("Canon EOS 650D")
-        canon_model.setReadOnly(True)
-        canon_conn = QLineEdit("Cổng USB Mini-B (Lens khuyến nghị 18-55mm)")
-        canon_conn.setReadOnly(True)
-        self.canon_sdk_combo = QComboBox()
-        self.canon_sdk_combo.addItem("Canon EDSDK (Ưu tiên - Giai đoạn 2)")
-        self.canon_sdk_combo.addItem("digiCamControl CLI / API (Dự phòng)")
-        self.canon_sdk_combo.setEnabled(False)
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+        self.launch_dcc_btn = QPushButton("🚀 Mở digiCamControl")
+        self.launch_dcc_btn.setObjectName("SecondaryButton")
+        self.launch_dcc_btn.clicked.connect(self.launch_digicam_requested.emit)
+        btn_row.addWidget(self.launch_dcc_btn)
 
-        canon_notice = QLabel(
-            "⏳ GIAO DIỆN CHỜ GIAI ĐOẠN 2\n"
-            "Phần điều khiển chụp ảnh thật và tải file gốc từ Canon EOS 650D đang được để trống "
-            "để hoàn thiện Giai đoạn 1 (điện thoại) trước theo đúng kế hoạch."
-        )
-        canon_notice.setWordWrap(True)
-        canon_notice.setStyleSheet(
-            "background-color: rgba(245, 158, 11, 0.16); color: #FDE68A; "
-            "border: 1px solid rgba(251, 191, 36, 0.4); border-radius: 10px; "
-            "padding: 10px; font-size: 13px; font-weight: 600;"
-        )
-
-        canon_test_btn = QPushButton("📷 Kiểm tra kết nối Canon 650D (Chờ Giai đoạn 2)")
-        canon_test_btn.setObjectName("SecondaryButton")
-        canon_test_btn.setEnabled(False)
-
-        cf.addRow("Model máy ảnh:", canon_model)
-        cf.addRow("Giao tiếp phần cứng:", canon_conn)
-        cf.addRow("Phương thức điều khiển:", self.canon_sdk_combo)
-        cf.addRow(canon_notice)
-        cf.addRow(canon_test_btn)
-        self.cam_detail_stack.addWidget(canon_page)
-
-        # Page 2: Mock Camera
-        mock_page = QFrame()
-        mock_page.setObjectName("SoftPanel")
-        mf = QFormLayout(mock_page)
-        mf.setContentsMargins(14, 14, 14, 14)
-        mf.setSpacing(10)
-        self.mock_width_spin = QSpinBox()
-        self.mock_width_spin.setRange(320, 3840)
-        self.mock_height_spin = QSpinBox()
-        self.mock_height_spin.setRange(240, 2160)
-        mock_note = QLabel(
-            "🧪 Mock Camera tạo khung hình giả lập để kiểm thử quy trình đếm ngược, "
-            "ghép ảnh và tạo mã QR khi chưa cắm camera thật."
-        )
-        mock_note.setWordWrap(True)
-        mock_note.setStyleSheet("color: #BAE6FD; font-size: 13px;")
-        mf.addRow("Chiều rộng (px):", self.mock_width_spin)
-        mf.addRow("Chiều cao (px):", self.mock_height_spin)
-        mf.addRow(mock_note)
-        self.cam_detail_stack.addWidget(mock_page)
-
-        left_v.addWidget(self.cam_detail_stack)
-
-        self.connect_cam_btn = QPushButton("🔄 Áp dụng && Kết nối Camera")
+        self.connect_cam_btn = QPushButton("🔄 Kết nối máy ảnh Canon")
         self.connect_cam_btn.setObjectName("PrimaryButton")
         self.connect_cam_btn.clicked.connect(self._apply_camera)
-        left_v.addWidget(self.connect_cam_btn)
+        btn_row.addWidget(self.connect_cam_btn, 1)
+        lv.addLayout(btn_row)
 
-        self.cam_info_label = QLabel("Trạng thái: chưa kiểm tra")
+        self.cam_info_label = QLabel("Trạng thái: chưa kiểm tra máy ảnh Canon")
         self.cam_info_label.setWordWrap(True)
-        self.cam_info_label.setStyleSheet("color: #7DD3FC; font-weight: 600; font-size: 13px;")
-        left_v.addWidget(self.cam_info_label)
-        left_v.addStretch(1)
+        self.cam_info_label.setStyleSheet(
+            "background-color: rgba(15, 23, 42, 0.72); color: #7DD3FC; "
+            "border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px; "
+            "padding: 10px; font-weight: 600; font-size: 13px;"
+        )
+        lv.addWidget(self.cam_info_label)
+
+        quick_tip = QLabel(
+            "💡 Nhanh cho ngày mai cắm máy:\n"
+            "1. Tắt Canon EOS Utility nếu đang chạy nền.\n"
+            "2. Cắm cáp USB Mini-B vào máy Canon và bật nguồn (chế độ M/Av).\n"
+            "3. Mở digiCamControl → File → Settings → Webserver → tick 'Use web server' (port 5513).\n"
+            "4. Bấm 'Kết nối máy ảnh Canon' ở trên."
+        )
+        quick_tip.setWordWrap(True)
+        quick_tip.setStyleSheet("color: #CBD5E1; font-size: 12px; line-height: 1.45;")
+        lv.addWidget(quick_tip)
+        lv.addStretch(1)
         layout.addWidget(left, 2)
 
         right = QFrame()
@@ -245,10 +198,10 @@ class AdminView(QWidget):
         rl = QVBoxLayout(right)
         rl.setContentsMargins(16, 16, 16, 16)
         rl.setSpacing(10)
-        preview_hdr = QLabel("Live View kiểm tra trong Admin (đồng bộ với Cửa sổ Khách):")
+        preview_hdr = QLabel("Live View từ máy ảnh Canon (đồng bộ với Cửa sổ Khách):")
         preview_hdr.setStyleSheet("font-weight: 700; color: #E0F2FE;")
         rl.addWidget(preview_hdr)
-        self.admin_live_label = QLabel("Chưa có hình ảnh")
+        self.admin_live_label = QLabel("Chưa có tín hiệu từ máy ảnh Canon")
         self.admin_live_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.admin_live_label.setMinimumSize(460, 340)
         self.admin_live_label.setStyleSheet(
@@ -257,7 +210,7 @@ class AdminView(QWidget):
         rl.addWidget(self.admin_live_label, 1)
         layout.addWidget(right, 3)
 
-        self.tabs.addTab(tab, "📷 Camera và Live View")
+        self.tabs.addTab(tab, "📷 Máy ảnh Canon")
 
     def _build_capture_event_tab(self) -> None:
         tab = QWidget()
@@ -278,20 +231,19 @@ class AdminView(QWidget):
         self.interval_spin.setRange(1, 30)
         self.auto_return_spin = QSpinBox()
         self.auto_return_spin.setRange(5, 300)
+        self.select_frame_check = QCheckBox("Cho khách tự chọn khung ảnh sau khi chụp rồi mới tạo QR")
         self.allow_retake_check = QCheckBox("Cho phép khách bấm 'Chụp lại'")
         self.sound_check = QCheckBox("Bật âm thanh đếm ngược và chụp")
         self.fullscreen_check = QCheckBox("Mở Cửa sổ Khách toàn màn hình khi khởi động")
-        self.pin_edit = QLineEdit()
-        self.pin_edit.setEchoMode(QLineEdit.EchoMode.Password)
 
         f1.addRow("Số ảnh mỗi lượt:", self.photo_count_spin)
         f1.addRow("Đếm ngược ban đầu (giây):", self.init_cd_spin)
         f1.addRow("Khoảng cách giữa 2 ảnh (giây):", self.interval_spin)
         f1.addRow("Tự quay về sau (giây):", self.auto_return_spin)
+        f1.addRow("", self.select_frame_check)
         f1.addRow("", self.allow_retake_check)
         f1.addRow("", self.sound_check)
         f1.addRow("", self.fullscreen_check)
-        f1.addRow("Mã PIN bảo vệ:", self.pin_edit)
         layout.addWidget(left, 1)
 
         right = QFrame()
@@ -309,8 +261,18 @@ class AdminView(QWidget):
         self.template_info_label.setWordWrap(True)
         self.template_info_label.setStyleSheet("color: #7DD3FC; font-size: 13px;")
 
+        tpl_btns = QHBoxLayout()
+        reload_tpl_btn = QPushButton("🔄 Tải lại danh sách khung")
+        reload_tpl_btn.setObjectName("SecondaryButton")
+        reload_tpl_btn.clicked.connect(self.reload_templates_requested.emit)
+        open_tpl_btn = QPushButton("📂 Mở thư mục templates")
+        open_tpl_btn.setObjectName("SecondaryButton")
+        open_tpl_btn.clicked.connect(self._open_templates_folder)
+        tpl_btns.addWidget(reload_tpl_btn)
+        tpl_btns.addWidget(open_tpl_btn)
+
         self.storage_edit = QLineEdit()
-        browse_storage = QPushButton("Chọn thư mục...")
+        browse_storage = QPushButton("Chọn thư mục lưu ảnh...")
         browse_storage.setObjectName("SecondaryButton")
         browse_storage.clicked.connect(self._browse_storage)
 
@@ -322,15 +284,16 @@ class AdminView(QWidget):
         f2.addRow("Tên sự kiện:", self.event_name_edit)
         f2.addRow("Tên thư mục sự kiện:", self.event_folder_edit)
         f2.addRow("Ngày tổ chức:", self.event_date_edit)
-        f2.addRow("Template ghép ảnh:", self.template_combo)
-        f2.addRow("Chi tiết template:", self.template_info_label)
+        f2.addRow("Khung mặc định:", self.template_combo)
+        f2.addRow("Chi tiết khung:", self.template_info_label)
+        f2.addRow("", tpl_btns)
         f2.addRow("Thư mục gốc lưu ảnh:", self.storage_edit)
         f2.addRow("", browse_storage)
         f2.addRow("File logo câu lạc bộ:", self.logo_edit)
         f2.addRow("", browse_logo)
         layout.addWidget(right, 1)
 
-        self.tabs.addTab(tab, "🎨 Sự kiện, Chụp và Template")
+        self.tabs.addTab(tab, "🎨 Sự kiện, Chụp và Khung ảnh")
 
     def _build_sharing_tab(self) -> None:
         tab = QWidget()
@@ -342,37 +305,45 @@ class AdminView(QWidget):
         form.setContentsMargins(20, 20, 20, 20)
         form.setSpacing(12)
 
+        self.share_mode_combo = QComboBox()
+        self.share_mode_combo.addItem("🌐 Public Internet (Cloudflare Tunnel - Quét được bằng 4G/5G mọi mạng)", "public")
+        self.share_mode_combo.addItem("📶 Chỉ mạng LAN nội bộ (Cùng Wi-Fi)", "lan")
+
+        self.fallback_lan_check = QCheckBox("Tự chuyển về LAN nếu laptop tạm mất Internet")
         self.port_spin = QSpinBox()
         self.port_spin.setRange(1024, 65535)
         self.manual_ip_edit = QLineEdit()
-        self.manual_ip_edit.setPlaceholderText("Để trống để tự động nhận IP LAN Wi-Fi")
-        self.wifi_ssid_edit = QLineEdit()
-        self.wifi_pass_edit = QLineEdit()
+        self.manual_ip_edit.setPlaceholderText("Chỉ dùng khi dự phòng LAN (để trống để tự nhận IP)")
 
         self.server_status_label = QLabel()
         self.server_status_label.setWordWrap(True)
-        self.server_status_label.setStyleSheet("color: #86EFAC; font-weight: 600;")
+        self.server_status_label.setStyleSheet("color: #86EFAC; font-weight: 700; font-size: 14px;")
 
-        self.firewall_hint_label = QLabel()
-        self.firewall_hint_label.setWordWrap(True)
-        self.firewall_hint_label.setStyleSheet("color: #FDE68A; font-size: 13px;")
+        self.tunnel_error_label = QLabel()
+        self.tunnel_error_label.setWordWrap(True)
+        self.tunnel_error_label.setStyleSheet("color: #FDE68A; font-size: 13px;")
 
-        refresh_btn = QPushButton("🔄 Kiểm tra lại IP LAN và Máy chủ")
+        btn_row = QHBoxLayout()
+        refresh_btn = QPushButton("🔄 Kiểm tra trạng thái QR Public")
         refresh_btn.setObjectName("SecondaryButton")
         refresh_btn.clicked.connect(self.refresh_server_status)
+        restart_tunnel_btn = QPushButton("🌐 Khởi động lại Public Tunnel")
+        restart_tunnel_btn.setObjectName("PrimaryButton")
+        restart_tunnel_btn.clicked.connect(self.restart_tunnel_requested.emit)
+        btn_row.addWidget(refresh_btn)
+        btn_row.addWidget(restart_tunnel_btn)
 
-        form.addRow("Chế độ chia sẻ:", QLabel("LAN Sharing (Máy chủ web nội bộ Flask + Waitress)"))
-        form.addRow("Cổng (Port):", self.port_spin)
-        form.addRow("IP LAN thủ công (tùy chọn):", self.manual_ip_edit)
-        form.addRow("Tên Wi-Fi sự kiện (hiển thị cho khách):", self.wifi_ssid_edit)
-        form.addRow("Mật khẩu Wi-Fi (tùy chọn):", self.wifi_pass_edit)
-        form.addRow("Trạng thái máy chủ:", self.server_status_label)
-        form.addRow("Windows Firewall:", self.firewall_hint_label)
-        form.addRow("", refresh_btn)
+        form.addRow("Chế độ chia sẻ QR:", self.share_mode_combo)
+        form.addRow("", self.fallback_lan_check)
+        form.addRow("Cổng máy chủ nội bộ:", self.port_spin)
+        form.addRow("IP LAN dự phòng (tùy chọn):", self.manual_ip_edit)
+        form.addRow("Trạng thái hiện tại:", self.server_status_label)
+        form.addRow("Ghi chú / Cảnh báo:", self.tunnel_error_label)
+        form.addRow("", btn_row)
 
         layout.addWidget(card)
         layout.addStretch(1)
-        self.tabs.addTab(tab, "📲 Chia sẻ QR và Mạng LAN")
+        self.tabs.addTab(tab, "🌐 Chia sẻ QR Public (4G/5G)")
 
     def _build_history_tab(self) -> None:
         tab = QWidget()
@@ -397,12 +368,12 @@ class AdminView(QWidget):
         bar.addStretch(1)
         layout.addLayout(bar)
 
-        self.history_table = QTableWidget(0, 5)
+        self.history_table = QTableWidget(0, 6)
         self.history_table.setAlternatingRowColors(True)
         self.history_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.history_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.history_table.setHorizontalHeaderLabels(
-            ["Session ID", "Thời gian", "Trạng thái", "Số ảnh gốc", "URL chia sẻ"]
+            ["Session ID", "Thời gian", "Khung đã chọn", "Trạng thái", "Số ảnh", "URL QR"]
         )
         self.history_table.horizontalHeader().setStretchLastSection(True)
         self.history_table.doubleClicked.connect(lambda _idx: self._preview_selected_session())
@@ -410,56 +381,33 @@ class AdminView(QWidget):
 
         self.tabs.addTab(tab, "🗂 Lịch sử lượt chụp")
 
-    def _on_provider_changed(self) -> None:
-        ptype = str(self.provider_combo.currentData())
-        if ptype == "webcam":
-            self.cam_detail_stack.setCurrentIndex(0)
-        elif ptype == "canon650d":
-            self.cam_detail_stack.setCurrentIndex(1)
-        else:
-            self.cam_detail_stack.setCurrentIndex(2)
-
     def _update_template_info(self) -> None:
         tid = self.template_combo.currentData()
         if tid and str(tid) in self.templates:
             tpl = self.templates[str(tid)]
             self.template_info_label.setText(
-                f"Kích thước xuất: {tpl.canvas_width}x{tpl.canvas_height} px • "
-                f"Số khung ảnh: {len(tpl.slots)} • Kiểu: {tpl.layout_type}"
+                f"Kích thước xuất: {tpl.canvas_width}×{tpl.canvas_height} px • "
+                f"Số ô ảnh: {len(tpl.slots)} • Tổng số khung hiện có: {len(self.templates)}"
             )
 
     def load_from_config(self, cfg: AppConfig, templates: dict[str, TemplateConfig]) -> None:
         self.config = cfg
         self.templates = templates
 
-        p_idx = self.provider_combo.findData(cfg.camera.provider_type)
-        if p_idx >= 0:
-            self.provider_combo.setCurrentIndex(p_idx)
-        self._on_provider_changed()
-
-        active_idx = cfg.camera.device_index if cfg.camera.provider_type == "webcam" else None
-        self._scan_webcams(active_index=active_idx)
-        d_idx = self.device_combo.findData(cfg.camera.device_index)
-        if d_idx >= 0:
-            self.device_combo.setCurrentIndex(d_idx)
-        elif cfg.camera.device_index > 0:
-            self.device_combo.addItem(f"Camera #{cfg.camera.device_index}", cfg.camera.device_index)
-            self.device_combo.setCurrentIndex(self.device_combo.count() - 1)
-
-        self.width_spin.setValue(cfg.camera.frame_width)
-        self.height_spin.setValue(cfg.camera.frame_height)
-        self.mock_width_spin.setValue(cfg.camera.frame_width)
-        self.mock_height_spin.setValue(cfg.camera.frame_height)
+        self.digicam_url_edit.setText(cfg.camera.digicam_url)
+        self.digicam_dir_edit.setText(cfg.camera.digicam_exe_dir)
+        self.timeout_spin.setValue(cfg.camera.capture_timeout_sec)
+        self.live_view_check.setChecked(cfg.camera.live_view_enabled)
         self.mirror_check.setChecked(cfg.camera.mirror_preview)
 
         self.photo_count_spin.setValue(cfg.capture.photo_count)
         self.init_cd_spin.setValue(cfg.capture.initial_countdown_sec)
         self.interval_spin.setValue(cfg.capture.interval_sec)
         self.auto_return_spin.setValue(cfg.capture.auto_return_sec)
+        self.select_frame_check.setChecked(cfg.capture.select_frame_after_capture)
         self.allow_retake_check.setChecked(cfg.capture.allow_retake)
         self.sound_check.setChecked(cfg.capture.sound_enabled)
         self.fullscreen_check.setChecked(cfg.ui.fullscreen)
-        self.pin_edit.setText(cfg.ui.admin_pin)
 
         self.event_name_edit.setText(cfg.event_name)
         self.event_folder_edit.setText(cfg.event_folder)
@@ -475,36 +423,33 @@ class AdminView(QWidget):
             self.template_combo.setCurrentIndex(t_idx)
         self._update_template_info()
 
-        self.port_spin.setValue(cfg.sharing.port)
+        m_idx = self.share_mode_combo.findData(cfg.sharing.mode)
+        if m_idx >= 0:
+            self.share_mode_combo.setCurrentIndex(m_idx)
+        self.fallback_lan_check.setChecked(cfg.sharing.fallback_to_lan)
+        self.port_spin.setValue(cfg.sharing.port if cfg.sharing.port >= 1024 else 8080)
         self.manual_ip_edit.setText(cfg.sharing.manual_ip)
-        self.wifi_ssid_edit.setText(cfg.sharing.wifi_ssid)
-        self.wifi_pass_edit.setText(cfg.sharing.wifi_password)
 
         self.refresh_server_status()
         self.refresh_history()
 
     def _collect_config(self) -> AppConfig:
         cfg = AppConfig.from_dict(self.config.to_dict())
-        ptype = str(self.provider_combo.currentData())
-        cfg.camera.provider_type = ptype
-        dev_data = self.device_combo.currentData()
-        cfg.camera.device_index = int(dev_data) if dev_data is not None else 0
-        if ptype == "mock":
-            cfg.camera.frame_width = self.mock_width_spin.value()
-            cfg.camera.frame_height = self.mock_height_spin.value()
-        else:
-            cfg.camera.frame_width = self.width_spin.value()
-            cfg.camera.frame_height = self.height_spin.value()
+        cfg.camera.provider_type = "canon" if self.config.camera.provider_type != "mock" else "mock"
+        cfg.camera.digicam_url = self.digicam_url_edit.text().strip() or "http://127.0.0.1:5513"
+        cfg.camera.digicam_exe_dir = self.digicam_dir_edit.text().strip()
+        cfg.camera.capture_timeout_sec = self.timeout_spin.value()
+        cfg.camera.live_view_enabled = self.live_view_check.isChecked()
         cfg.camera.mirror_preview = self.mirror_check.isChecked()
 
         cfg.capture.photo_count = self.photo_count_spin.value()
         cfg.capture.initial_countdown_sec = self.init_cd_spin.value()
         cfg.capture.interval_sec = self.interval_spin.value()
         cfg.capture.auto_return_sec = self.auto_return_spin.value()
+        cfg.capture.select_frame_after_capture = self.select_frame_check.isChecked()
         cfg.capture.allow_retake = self.allow_retake_check.isChecked()
         cfg.capture.sound_enabled = self.sound_check.isChecked()
         cfg.ui.fullscreen = self.fullscreen_check.isChecked()
-        cfg.ui.admin_pin = self.pin_edit.text().strip() or "1234"
 
         cfg.event_name = self.event_name_edit.text().strip() or "DIGITAL PHOTOBOOTH"
         cfg.event_folder = self.event_folder_edit.text().strip() or cfg.event_name
@@ -514,10 +459,10 @@ class AdminView(QWidget):
         if self.template_combo.currentData():
             cfg.active_template_id = str(self.template_combo.currentData())
 
+        cfg.sharing.mode = str(self.share_mode_combo.currentData())
+        cfg.sharing.fallback_to_lan = self.fallback_lan_check.isChecked()
         cfg.sharing.port = self.port_spin.value()
         cfg.sharing.manual_ip = self.manual_ip_edit.text().strip()
-        cfg.sharing.wifi_ssid = self.wifi_ssid_edit.text().strip()
-        cfg.sharing.wifi_password = self.wifi_pass_edit.text().strip()
         cfg.validate()
         return cfg
 
@@ -533,43 +478,13 @@ class AdminView(QWidget):
         cfg = self._collect_config()
         cfg.save(self.config_path)
         self.config = cfg
-        if cfg.camera.provider_type == "canon650d":
-            self.cam_info_label.setText(
-                "Canon EOS 650D đang ở chế độ giao diện chờ (Giai đoạn 2)."
-            )
-        else:
-            self.cam_info_label.setText(
-                f"Đang kết nối {cfg.camera.provider_type} (Camera #{cfg.camera.device_index})..."
-            )
+        self.cam_info_label.setText("Đang tìm và kết nối máy ảnh Canon...")
         self.camera_reconnect_requested.emit(cfg)
 
-    def _on_scan_clicked(self) -> None:
-        selected = self.device_combo.currentData()
-        active_idx = (
-            self.config.camera.device_index
-            if self.config.camera.provider_type == "webcam"
-            else None
-        )
-        self._scan_webcams(active_index=active_idx)
-        if selected is not None:
-            idx = self.device_combo.findData(selected)
-            if idx >= 0:
-                self.device_combo.setCurrentIndex(idx)
-
-    def _scan_webcams(self, active_index: int | None = None) -> None:
-        self.device_combo.blockSignals(True)
-        try:
-            self.device_combo.clear()
-            found = WebcamCameraProvider.list_available_devices(
-                max_index=5, active_index=active_index
-            )
-            if not found:
-                self.device_combo.addItem("Camera #0 (Mặc định)", 0)
-            else:
-                for item in found:
-                    self.device_combo.addItem(item["label"], item["index"])
-        finally:
-            self.device_combo.blockSignals(False)
+    def _browse_digicam_dir(self) -> None:
+        chosen = QFileDialog.getExistingDirectory(self, "Chọn thư mục cài đặt digiCamControl")
+        if chosen:
+            self.digicam_dir_edit.setText(chosen)
 
     def _browse_storage(self) -> None:
         chosen = QFileDialog.getExistingDirectory(self, "Chọn thư mục lưu ảnh")
@@ -582,6 +497,14 @@ class AdminView(QWidget):
         )
         if chosen:
             self.logo_edit.setText(chosen)
+
+    def _open_templates_folder(self) -> None:
+        folder = self.config.resolve_path(self.config.templates_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        if sys.platform.startswith("win"):
+            os.startfile(str(folder))
+        else:
+            subprocess.Popen(["xdg-open", str(folder)])
 
     def _open_event_folder(self) -> None:
         folder = self.session_manager.current_event_dir
@@ -655,27 +578,40 @@ class AdminView(QWidget):
         )
         self.admin_live_label.setPixmap(pm)
 
-    def clear_live_preview(self, message: str = "Chưa có hình ảnh") -> None:
+    def clear_live_preview(self, message: str = "Chưa có tín hiệu từ máy ảnh Canon") -> None:
         self.admin_live_label.setPixmap(QPixmap())
         self.admin_live_label.setText(message)
 
     def refresh_server_status(self) -> None:
         status = self.share_provider.get_status()
-        if status.get("running"):
-            ip_txt = status.get("lan_ip") or "Chưa phát hiện IP LAN"
-            valid_txt = (
-                "Hợp lệ (Wi-Fi/LAN)"
-                if status.get("lan_ip_valid")
-                else "Cảnh báo: Chưa có mạng LAN!"
-            )
-            self.server_status_label.setText(
-                f"Đang chạy • Cổng {status.get('port')} • IP: {ip_txt} ({valid_txt})\n"
-                f"Base URL: {status.get('base_url') or '(chưa có)'}"
-            )
-        else:
+        if not status.get("running"):
             self.server_status_label.setText("Máy chủ chia sẻ chưa chạy.")
-        fw = status.get("firewall", {})
-        self.firewall_hint_label.setText(fw.get("hint", ""))
+            self.tunnel_error_label.setText("")
+            return
+
+        active_mode = status.get("active_mode")
+        if active_mode == "public":
+            self.server_status_label.setStyleSheet("color: #86EFAC; font-weight: 700; font-size: 14px;")
+            self.server_status_label.setText(
+                f"🌐 PUBLIC HTTPS ĐANG HOẠT ĐỘNG (4G/5G mọi mạng đều quét được)\n"
+                f"Link công khai: {status.get('public_url')}"
+            )
+            self.tunnel_error_label.setText(
+                "Giữ ứng dụng Photobooth mở và laptop có Internet trong suốt sự kiện để khách tải ảnh."
+            )
+        elif status.get("mode") == "public" and status.get("tunnel_running"):
+            self.server_status_label.setStyleSheet("color: #FCD34D; font-weight: 700; font-size: 14px;")
+            self.server_status_label.setText(
+                f"⏳ Đang khởi tạo Cloudflare Public Tunnel (cổng nội bộ {status.get('port')})..."
+            )
+            self.tunnel_error_label.setText("Đợi 2–5 giây rồi bấm 'Kiểm tra trạng thái QR Public'.")
+        else:
+            self.server_status_label.setStyleSheet("color: #FDE68A; font-weight: 700; font-size: 14px;")
+            self.server_status_label.setText(
+                f"📶 Đang chạy LAN nội bộ • Cổng {status.get('port')} • Base URL: {status.get('base_url') or '(chưa có)'}"
+            )
+            err = status.get("tunnel_error") or status.get("firewall", {}).get("hint", "")
+            self.tunnel_error_label.setText(err)
 
     def refresh_history(self) -> None:
         sessions = list(self.session_manager.iter_all_sessions())
@@ -685,9 +621,10 @@ class AdminView(QWidget):
             id_item.setData(Qt.ItemDataRole.UserRole, str(sdir))
             self.history_table.setItem(row, 0, id_item)
             self.history_table.setItem(row, 1, QTableWidgetItem(meta.created_at))
-            self.history_table.setItem(row, 2, QTableWidgetItem(meta.status))
-            self.history_table.setItem(row, 3, QTableWidgetItem(str(len(meta.original_photos))))
-            self.history_table.setItem(row, 4, QTableWidgetItem(meta.share_url))
+            self.history_table.setItem(row, 2, QTableWidgetItem(meta.template_name))
+            self.history_table.setItem(row, 3, QTableWidgetItem(meta.status))
+            self.history_table.setItem(row, 4, QTableWidgetItem(str(len(meta.original_photos))))
+            self.history_table.setItem(row, 5, QTableWidgetItem(meta.share_url))
 
 
 class AdminWindow(QMainWindow):
@@ -700,8 +637,8 @@ class AdminWindow(QMainWindow):
         self.admin_view = admin_view
         self.admin_view.setObjectName("RootWidget")
         self.setCentralWidget(self.admin_view)
-        self.setWindowTitle("Digital Photobooth - Bảng điều khiển Quản trị (Admin)")
-        self.resize(1200, 740)
+        self.setWindowTitle("Digital Photobooth - Bảng điều khiển Quản trị (Canon)")
+        self.resize(1220, 760)
         self.setMinimumSize(960, 640)
 
     def closeEvent(self, event) -> None:

@@ -1,16 +1,18 @@
-"""Dedicated Guest-facing window (Kiosk -> Capture -> Result/QR)."""
+"""Dedicated Guest-facing window (Kiosk -> Capture -> FrameSelect -> Result/QR)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import QMainWindow, QStackedWidget
 
 from app.core.config import AppConfig
-from app.core.models import SessionMetadata
+from app.core.models import SessionMetadata, TemplateConfig
+from app.imaging.compositor import PhotoCompositor
 from app.ui.capture_view import CaptureView
+from app.ui.frame_select_view import FrameSelectView
 from app.ui.kiosk_view import KioskView
 from app.ui.result_view import ResultView
 
@@ -20,15 +22,17 @@ class GuestWindow(QMainWindow):
 
     PAGE_KIOSK = 0
     PAGE_CAPTURE = 1
-    PAGE_RESULT = 2
+    PAGE_FRAME_SELECT = 2
+    PAGE_RESULT = 3
 
     start_requested = Signal()
+    frame_confirmed = Signal(str)
     retake_requested = Signal()
     done_requested = Signal()
     admin_focus_requested = Signal()
     visibility_changed = Signal(bool)
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, compositor: PhotoCompositor, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Digital Photobooth - Màn hình Khách")
         self.resize(1280, 760)
@@ -40,13 +44,17 @@ class GuestWindow(QMainWindow):
 
         self.kiosk_view = KioskView()
         self.capture_view = CaptureView()
+        self.frame_select_view = FrameSelectView(compositor=compositor)
         self.result_view = ResultView()
 
         self.stack.addWidget(self.kiosk_view)
         self.stack.addWidget(self.capture_view)
+        self.stack.addWidget(self.frame_select_view)
         self.stack.addWidget(self.result_view)
 
         self.kiosk_view.start_requested.connect(self.start_requested.emit)
+        self.frame_select_view.frame_confirmed.connect(self.frame_confirmed.emit)
+        self.frame_select_view.retake_requested.connect(self.retake_requested.emit)
         self.result_view.done_requested.connect(self.done_requested.emit)
         self.result_view.retake_requested.connect(self.retake_requested.emit)
 
@@ -76,8 +84,24 @@ class GuestWindow(QMainWindow):
         self.capture_view.reset_for_session(total_photos)
         self.stack.setCurrentIndex(self.PAGE_CAPTURE)
 
-    def show_result(self, metadata: SessionMetadata, session_dir: Path, config: AppConfig) -> None:
-        self.result_view.show_session_result(metadata, session_dir, config)
+    def show_frame_select(
+        self,
+        photo_paths: list[Path],
+        templates: dict[str, TemplateConfig],
+        config: AppConfig,
+    ) -> None:
+        self.frame_select_view.retake_btn.setEnabled(True)
+        self.frame_select_view.load_session_photos(photo_paths, templates, config)
+        self.stack.setCurrentIndex(self.PAGE_FRAME_SELECT)
+
+    def show_result(
+        self,
+        metadata: SessionMetadata,
+        session_dir: Path,
+        config: AppConfig,
+        is_public_url: bool = True,
+    ) -> None:
+        self.result_view.show_session_result(metadata, session_dir, config, is_public_url=is_public_url)
         self.stack.setCurrentIndex(self.PAGE_RESULT)
 
     def update_live_frame(self, qimg: QImage) -> None:
@@ -92,8 +116,6 @@ class GuestWindow(QMainWindow):
         self.visibility_changed.emit(True)
 
     def closeEvent(self, event) -> None:
-        # Hiding instead of destroying prevents guests from killing the background server.
-        # Full shutdown is controlled from AdminWindow or PhotoboothController.
         self.result_view.stop_timer()
         self.hide()
         self.visibility_changed.emit(False)

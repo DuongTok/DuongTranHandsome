@@ -24,11 +24,15 @@ def sanitize_folder_name(name: str) -> str:
 
 @dataclass
 class CameraConfig:
-    provider_type: str = "webcam"  # "webcam", "mock", or "canon650d" (Stage 2)
-    device_index: int = 0
+    provider_type: str = "canon"  # "canon" (production) or "mock" (automated tests)
+    canon_backend: str = "digicamcontrol"  # "digicamcontrol" or "edsdk"
+    digicam_url: str = "http://127.0.0.1:5513"
+    digicam_exe_dir: str = ""
+    live_view_enabled: bool = True
+    capture_timeout_sec: int = 15
+    mirror_preview: bool = False
     frame_width: int = 1280
     frame_height: int = 720
-    mirror_preview: bool = True
 
 
 @dataclass
@@ -37,14 +41,17 @@ class CaptureConfig:
     initial_countdown_sec: int = 3
     interval_sec: int = 5
     allow_retake: bool = True
+    select_frame_after_capture: bool = True
     auto_return_sec: int = 45
     sound_enabled: bool = True
 
 
 @dataclass
 class SharingConfig:
-    mode: str = "lan"
+    mode: str = "public"  # "public" (Cloudflare Tunnel HTTPS) or "lan"
     port: int = 8080
+    fallback_to_lan: bool = True
+    cloudflared_path: str = "tools/cloudflared.exe"
     manual_ip: str = ""
     wifi_ssid: str = ""
     wifi_password: str = ""
@@ -56,6 +63,11 @@ class UIConfig:
     admin_pin: str = "1234"
     accent_color: str = "#0EA5E9"
     primary_dark: str = "#0B192C"
+
+
+def _filter_dataclass_fields(cls, raw: dict[str, Any]) -> dict[str, Any]:
+    valid_keys = set(cls.__dataclass_fields__.keys())
+    return {k: v for k, v in raw.items() if k in valid_keys}
 
 
 @dataclass
@@ -84,8 +96,14 @@ class AppConfig:
         self.capture.initial_countdown_sec = max(1, min(30, int(self.capture.initial_countdown_sec)))
         self.capture.interval_sec = max(1, min(30, int(self.capture.interval_sec)))
         self.capture.auto_return_sec = max(5, min(300, int(self.capture.auto_return_sec)))
-        self.sharing.port = max(1024, min(65535, int(self.sharing.port)))
-        self.camera.device_index = max(0, int(self.camera.device_index))
+        self.camera.capture_timeout_sec = max(5, min(60, int(self.camera.capture_timeout_sec)))
+        self.sharing.port = max(0, min(65535, int(self.sharing.port)))
+        if self.sharing.port and self.sharing.port < 1024:
+            self.sharing.port = 8080
+        if self.sharing.mode not in ("public", "lan"):
+            self.sharing.mode = "public"
+        if self.camera.provider_type not in ("canon", "mock"):
+            self.camera.provider_type = "canon"
         self.event_folder = sanitize_folder_name(self.event_folder or self.event_name)
         if not self.ui.admin_pin:
             self.ui.admin_pin = "1234"
@@ -103,10 +121,10 @@ class AppConfig:
             templates_dir=data.get("templates_dir", cls.templates_dir),
             logo_path=data.get("logo_path", cls.logo_path),
             active_template_id=data.get("active_template_id", cls.active_template_id),
-            camera=CameraConfig(**data.get("camera", {})),
-            capture=CaptureConfig(**data.get("capture", {})),
-            sharing=SharingConfig(**data.get("sharing", {})),
-            ui=UIConfig(**data.get("ui", {})),
+            camera=CameraConfig(**_filter_dataclass_fields(CameraConfig, data.get("camera", {}))),
+            capture=CaptureConfig(**_filter_dataclass_fields(CaptureConfig, data.get("capture", {}))),
+            sharing=SharingConfig(**_filter_dataclass_fields(SharingConfig, data.get("sharing", {}))),
+            ui=UIConfig(**_filter_dataclass_fields(UIConfig, data.get("ui", {}))),
         )
         cfg.validate()
         return cfg

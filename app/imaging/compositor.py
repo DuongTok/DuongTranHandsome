@@ -1,4 +1,4 @@
-"""High-quality photo compositing without aspect-ratio distortion."""
+"""High-quality photo compositing and fast in-memory preview rendering."""
 
 from __future__ import annotations
 
@@ -19,7 +19,11 @@ def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageF
     candidates = [
         windir / "Fonts" / ("segoeuib.ttf" if bold else "segoeui.ttf"),
         windir / "Fonts" / ("arialbd.ttf" if bold else "arial.ttf"),
-        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        Path(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+            if bold
+            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        ),
     ]
     for path in candidates:
         if path.is_file():
@@ -54,7 +58,6 @@ def fit_image_without_distortion(
         canvas.paste(resized, (offset_x, offset_y), resized)
         return canvas
 
-    # Default "cover": uniform scale then center-crop so zero stretching occurs
     scale = max(target_w / src_w, target_h / src_h)
     new_w = max(target_w, round(src_w * scale))
     new_h = max(target_h, round(src_h * scale))
@@ -69,7 +72,6 @@ def _resolve_slots_for_count(template: TemplateConfig, count: int) -> list[Photo
     if count <= len(template.slots):
         return template.slots[:count]
 
-    # Dynamic grid fallback if Admin configured more photos than template slots
     cols = 1 if template.layout_type == "photostrip" else 2
     rows = (count + cols - 1) // cols
     margin = 60
@@ -100,16 +102,17 @@ def _resolve_slots_for_count(template: TemplateConfig, count: int) -> list[Photo
 class PhotoCompositor:
     """Renders captured photos, template overlay, club logo, event name, and date."""
 
-    def compose(
+    def render_image(
         self,
         photo_paths: list[Path],
         template: TemplateConfig,
-        output_path: Path,
         event_name: str,
         event_date: str,
         logo_path: Path | None = None,
         background_color_override: str | None = None,
-    ) -> Path:
+        preview_max_dim: int | None = None,
+    ) -> Image.Image:
+        """Render the composite PIL RGB image (optionally downscaled for instant Frame Picker preview)."""
         if not photo_paths:
             raise ValueError("Không có ảnh đầu vào để ghép.")
 
@@ -141,7 +144,6 @@ class PhotoCompositor:
             else:
                 canvas.paste(fitted, (slot.x, slot.y), fitted)
 
-        # Transparent PNG overlay applied above photos while preserving template framing
         if template.overlay_path:
             ov_path = Path(template.overlay_path)
             if ov_path.is_file():
@@ -151,7 +153,6 @@ class PhotoCompositor:
                         ov = ov.resize(canvas.size, Image.Resampling.LANCZOS)
                     canvas = Image.alpha_composite(canvas, ov)
 
-        # Club / Event logo
         if template.logo_box and logo_path and logo_path.is_file():
             lx, ly, lw, lh = template.logo_box
             with Image.open(logo_path) as raw_logo:
@@ -160,7 +161,6 @@ class PhotoCompositor:
                 )
             canvas.paste(fitted_logo, (lx, ly), fitted_logo)
 
-        # Event title and date at template-designated positions
         draw = ImageDraw.Draw(canvas)
         centered = template.layout_type == "photostrip"
 
@@ -188,8 +188,30 @@ class PhotoCompositor:
                 anchor=anchor,
             )
 
+        rgb = canvas.convert("RGB")
+        if preview_max_dim and max(rgb.width, rgb.height) > preview_max_dim:
+            rgb.thumbnail((preview_max_dim, preview_max_dim), Image.Resampling.BILINEAR)
+        return rgb
+
+    def compose(
+        self,
+        photo_paths: list[Path],
+        template: TemplateConfig,
+        output_path: Path,
+        event_name: str,
+        event_date: str,
+        logo_path: Path | None = None,
+        background_color_override: str | None = None,
+    ) -> Path:
+        final_rgb = self.render_image(
+            photo_paths=photo_paths,
+            template=template,
+            event_name=event_name,
+            event_date=event_date,
+            logo_path=logo_path,
+            background_color_override=background_color_override,
+        )
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        final_rgb = canvas.convert("RGB")
         final_rgb.save(output_path, format="JPEG", quality=95, subsampling=0)
         logger.info("Composed final photo: %s (%dx%d)", output_path, final_rgb.width, final_rgb.height)
         return output_path

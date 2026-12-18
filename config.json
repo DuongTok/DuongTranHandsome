@@ -1,29 +1,36 @@
 {
   "event_name": "DIGITAL PHOTOBOOTH 2026",
   "event_folder": "NITC_Event_2026",
-  "event_date": "2026-12-01",
+  "event_date": "2026-12-18",
   "storage_root": "Photobooth",
   "templates_dir": "templates",
   "logo_path": "assets/logo_default.png",
   "active_template_id": "photostrip_classic",
   "camera": {
-    "provider_type": "webcam",
-    "device_index": 1,
+    "provider_type": "canon",
+    "canon_backend": "digicamcontrol",
+    "digicam_url": "http://127.0.0.1:5513",
+    "digicam_exe_dir": "",
+    "live_view_enabled": true,
+    "capture_timeout_sec": 15,
+    "mirror_preview": false,
     "frame_width": 1280,
-    "frame_height": 720,
-    "mirror_preview": false
+    "frame_height": 720
   },
   "capture": {
     "photo_count": 4,
     "initial_countdown_sec": 3,
     "interval_sec": 5,
     "allow_retake": true,
+    "select_frame_after_capture": true,
     "auto_return_sec": 45,
     "sound_enabled": true
   },
   "sharing": {
-    "mode": "lan",
+    "mode": "public",
     "port": 8080,
+    "fallback_to_lan": true,
+    "cloudflared_path": "tools/cloudflared.exe",
     "manual_ip": "",
     "wifi_ssid": "",
     "wifi_password": ""

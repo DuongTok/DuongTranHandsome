@@ -1,71 +1,120 @@
-"""TEST 1: CameraProvider contract, switching, Live View frames, and disconnect handling."""
+"""Tests for CameraProvider, CanonDSLRProvider (via mock digiCamControl HTTP server), and MockCamera."""
 
 from __future__ import annotations
 
+import io
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from app.camera.base import CameraDisconnectedError, CameraError
-from app.camera.canon650d_provider import Canon650DProvider
+from app.camera.canon_provider import CanonDSLRProvider
 from app.camera.factory import create_camera_provider
 from app.camera.mock_provider import MockCameraProvider
-from app.camera.webcam_provider import WebcamCameraProvider
 from app.core.config import CameraConfig
 
 
-def test_mock_camera_connect_live_view_and_capture(tmp_path: Path):
-    cam = MockCameraProvider(width=800, height=600)
+def _make_jpeg_bytes(w: int, h: int, color: tuple[int, int, int]) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), color).save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
+
+
+class _FakeDigiCamHandler(BaseHTTPRequestHandler):
+    shot_counter = 0
+
+    def log_message(self, format, *args):  # noqa: A002
+        return
+
+    def do_GET(self):
+        if "slc=get&param1=camera" in self.path:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"Canon EOS 70D")
+        elif "CMD=LiveViewWnd_Show" in self.path or "CMD=LiveViewWnd_Hide" in self.path:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"OK")
+        elif self.path.startswith("/liveview.jpg"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.end_headers()
+            self.wfile.write(_make_jpeg_bytes(640, 426, (40, 90, 160)))
+        elif "CMD=Capture" in self.path:
+            type(self).shot_counter += 1
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"OK")
+        elif "slc=get&param1=lastcaptured" in self.path:
+            self.send_response(200)
+            self.end_headers()
+            name = f"IMG_{type(self).shot_counter:04d}.JPG" if type(self).shot_counter > 0 else "-"
+            self.wfile.write(name.encode("utf-8"))
+        elif self.path.startswith("/image/"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.end_headers()
+            c = (20 * type(self).shot_counter % 255, 140, 200)
+            self.wfile.write(_make_jpeg_bytes(1800, 1200, c))
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+
+def test_canon_provider_webserver_live_view_and_capture(tmp_path: Path):
+    _FakeDigiCamHandler.shot_counter = 0
+    server = HTTPServer(("127.0.0.1", 0), _FakeDigiCamHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        cam = CanonDSLRProvider(
+            digicam_url=f"http://127.0.0.1:{port}",
+            digicam_exe_dir=str(tmp_path),  # Force pure HTTP capture path
+            live_view_enabled=True,
+            capture_timeout_sec=5,
+        )
+        assert cam.connect() is True
+        assert cam.is_connected() is True
+        info = cam.get_camera_info()
+        assert info.name == "Canon EOS 70D"
+        assert info.provider_type == "canon"
+
+        lv = cam.get_frame()
+        assert isinstance(lv, np.ndarray)
+        assert lv.shape == (426, 640, 3)
+
+        out = tmp_path / "canon_shot.jpg"
+        photo = cam.capture_photo(out)
+        assert photo.shape == (1200, 1800, 3)
+        assert out.is_file() and out.stat().st_size > 10_000
+
+        cam.disconnect()
+        assert cam.is_connected() is False
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_canon_provider_unplugged_returns_false(tmp_path: Path):
+    cam = CanonDSLRProvider(digicam_url="http://127.0.0.1:59999", digicam_exe_dir=str(tmp_path))
+    assert cam.connect() is False
     assert not cam.is_connected()
-    assert cam.get_frame() is None
-
-    assert cam.connect() is True
-    assert cam.is_connected()
-
-    frame1 = cam.get_frame()
-    frame2 = cam.get_frame()
-    assert isinstance(frame1, np.ndarray)
-    assert frame1.shape == (600, 800, 3)
-    assert frame1.dtype == np.uint8
-    assert not np.array_equal(frame1, frame2)
-
-    out = tmp_path / "shot.jpg"
-    captured = cam.capture_photo(out)
-    assert captured.shape == (600, 800, 3)
-    assert out.is_file() and out.stat().st_size > 1000
-
-    info = cam.get_camera_info()
-    assert info.provider_type == "mock"
-    assert info.connected is True
-    assert info.resolution == (800, 600)
-
-
-def test_camera_disconnect_raises_clear_error(tmp_path: Path):
-    cam = MockCameraProvider()
-    cam.connect()
-    cam.simulate_disconnect()
-    assert not cam.is_connected()
-    assert cam.get_frame() is None
-
     with pytest.raises(CameraDisconnectedError):
-        cam.capture_photo(tmp_path / "should_fail.jpg")
+        cam.capture_photo(tmp_path / "fail.jpg")
 
 
-def test_camera_factory_switches_providers():
-    mock_cam = create_camera_provider(CameraConfig(provider_type="mock"))
-    assert isinstance(mock_cam, MockCameraProvider)
+def test_camera_factory():
+    canon = create_camera_provider(CameraConfig(provider_type="canon"))
+    assert isinstance(canon, CanonDSLRProvider)
 
-    webcam_cam = create_camera_provider(CameraConfig(provider_type="webcam", device_index=1))
-    assert isinstance(webcam_cam, WebcamCameraProvider)
-    assert webcam_cam.device_index == 1
-
-    canon_cam = create_camera_provider(CameraConfig(provider_type="canon650d"))
-    assert isinstance(canon_cam, Canon650DProvider)
-    assert canon_cam.connect() is False
-    assert canon_cam.is_connected() is False
-    with pytest.raises(CameraError, match="Giai đoạn 2"):
-        canon_cam.capture_photo()
+    mock = create_camera_provider(CameraConfig(provider_type="mock"))
+    assert isinstance(mock, MockCameraProvider)
 
     with pytest.raises(CameraError):
-        create_camera_provider(CameraConfig(provider_type="unknown_camera"))
+        create_camera_provider(CameraConfig(provider_type="invalid"))

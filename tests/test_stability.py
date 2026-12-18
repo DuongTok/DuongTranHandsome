@@ -21,7 +21,7 @@ def test_stability_25_consecutive_sessions(tmp_path: Path):
         event_name="STABILITY_2026",
         event_folder="STABILITY_2026",
         storage_root=str(tmp_path / "Photobooth"),
-        sharing=SharingConfig(port=0, manual_ip="127.0.0.1"),
+        sharing=SharingConfig(mode="lan", port=0, manual_ip="192.168.10.25"),
     )
     # Note: manual_ip above is blanked for QR generation test below; let's bind Waitress on ephemeral port
     cfg.sharing.manual_ip = "192.168.10.25"

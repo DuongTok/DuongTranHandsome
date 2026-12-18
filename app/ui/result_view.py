@@ -1,4 +1,4 @@
-"""Final composite preview, unique QR code screen, and auto-return timer."""
+"""Final composite preview, unique Public QR code screen, and auto-return timer."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from app.core.models import SessionMetadata
 
 
 class ResultView(QWidget):
-    """Displays final composite photo, session QR code, Wi-Fi notice, and return/retake controls."""
+    """Displays final composite photo, session Public/LAN QR code, and return/retake controls."""
 
     done_requested = Signal()
     retake_requested = Signal()
@@ -54,7 +54,6 @@ class ResultView(QWidget):
         content = QHBoxLayout()
         content.setSpacing(24)
 
-        # Left: Final composite photo preview
         photo_card = QFrame()
         photo_card.setObjectName("Card")
         pl = QVBoxLayout(photo_card)
@@ -65,7 +64,6 @@ class ResultView(QWidget):
         pl.addWidget(self.final_photo_label, 1)
         content.addWidget(photo_card, 3)
 
-        # Right: QR Code + Wi-Fi guide + Action buttons
         qr_card = QFrame()
         qr_card.setObjectName("WhiteCard")
         qr_card.setMaximumWidth(460)
@@ -73,7 +71,7 @@ class ResultView(QWidget):
         ql.setContentsMargins(24, 24, 24, 24)
         ql.setSpacing(12)
 
-        qr_heading = QLabel("QUÉT MÃ QR ĐỂ NHẬN ẢNH")
+        qr_heading = QLabel("QUÉT MÃ QR ĐỂ LƯU ẢNH")
         qr_heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
         qr_heading.setStyleSheet("font-size: 20px; font-weight: 900; color: #0B192C;")
         ql.addWidget(qr_heading)
@@ -89,13 +87,9 @@ class ResultView(QWidget):
         self.url_label.setStyleSheet("color: #0284C7; font-size: 12px; font-weight: 600;")
         ql.addWidget(self.url_label)
 
-        self.wifi_warning_label = QLabel()
-        self.wifi_warning_label.setWordWrap(True)
-        self.wifi_warning_label.setStyleSheet(
-            "background-color: #FEF3C7; color: #92400E; padding: 10px; "
-            "border-radius: 10px; font-size: 13px; font-weight: 600;"
-        )
-        ql.addWidget(self.wifi_warning_label)
+        self.network_info_label = QLabel()
+        self.network_info_label.setWordWrap(True)
+        ql.addWidget(self.network_info_label)
 
         ql.addStretch(1)
 
@@ -120,6 +114,7 @@ class ResultView(QWidget):
         metadata: SessionMetadata,
         session_dir: Path,
         config: AppConfig,
+        is_public_url: bool = True,
     ) -> None:
         final_file = session_dir / metadata.final_photo
         if final_file.is_file():
@@ -139,16 +134,29 @@ class ResultView(QWidget):
 
         self.url_label.setText(f"Phiên {metadata.session_id} • {metadata.share_url}")
 
-        wifi_extra = ""
-        if config.sharing.wifi_ssid.strip():
-            wifi_extra = f"\nWi-Fi: {config.sharing.wifi_ssid.strip()}"
-            if config.sharing.wifi_password.strip():
-                wifi_extra += f" (Mật khẩu: {config.sharing.wifi_password.strip()})"
-
-        self.wifi_warning_label.setText(
-            "📶 Lưu ý: Điện thoại cần kết nối CÙNG MẠNG WI-FI với laptop "
-            "(chế độ LAN nội bộ, không dùng 4G/5G)." + wifi_extra
-        )
+        if is_public_url or metadata.share_url.startswith("https://"):
+            self.network_info_label.setStyleSheet(
+                "background-color: #DCFCE7; color: #166534; padding: 10px; "
+                "border-radius: 10px; font-size: 13px; font-weight: 700;"
+            )
+            self.network_info_label.setText(
+                "🌐 Quét bằng camera điện thoại (hỗ trợ 4G/5G và mọi mạng Wi-Fi), "
+                "sau đó bấm nút LƯU ẢNH VỀ MÁY ngay nhé!"
+            )
+        else:
+            wifi_extra = ""
+            if config.sharing.wifi_ssid.strip():
+                wifi_extra = f"\nWi-Fi: {config.sharing.wifi_ssid.strip()}"
+                if config.sharing.wifi_password.strip():
+                    wifi_extra += f" (Mật khẩu: {config.sharing.wifi_password.strip()})"
+            self.network_info_label.setStyleSheet(
+                "background-color: #FEF3C7; color: #92400E; padding: 10px; "
+                "border-radius: 10px; font-size: 13px; font-weight: 600;"
+            )
+            self.network_info_label.setText(
+                "📶 Đang dùng chế độ dự phòng LAN: kết nối cùng Wi-Fi với laptop rồi quét mã QR."
+                + wifi_extra
+            )
 
         self.retake_btn.setVisible(config.capture.allow_retake)
         self._seconds_left = config.capture.auto_return_sec

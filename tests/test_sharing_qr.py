@@ -1,4 +1,4 @@
-"""TEST 4: Unique QR per session, LAN IP URL (never localhost), isolation, and download routes."""
+"""Tests for Public HTTPS QR sharing, save-photo button, token isolation, and LAN fallback."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def _create_completed_session(
     )
     assert res.success
     final_path = res.session_dir / "final_photo.jpg"
-    compositor.compose(res.photo_paths, tpl, final_path, "QR Test", "2026-12-01")
+    compositor.compose(res.photo_paths, tpl, final_path, "QR Test", "2026-12-18")
     url = share.build_session_url(res.metadata, res.session_dir)
     qr_path = res.session_dir / "qrcode.png"
     generate_qr_code(url, qr_path)
@@ -48,12 +48,12 @@ def _create_completed_session(
     return res.metadata, res.session_dir
 
 
-def test_unique_qr_and_strict_session_isolation(tmp_path: Path):
+def test_public_qr_url_and_save_photo_page(tmp_path: Path):
     cfg = AppConfig(
-        event_name="QR_EVENT",
-        event_folder="QR_EVENT",
+        event_name="PUBLIC_QR_EVENT",
+        event_folder="PUBLIC_QR_EVENT",
         storage_root=str(tmp_path / "Photobooth"),
-        sharing=SharingConfig(port=0, manual_ip="192.168.1.50"),
+        sharing=SharingConfig(mode="public", port=0, manual_ip="192.168.1.50"),
     )
     sm = SessionManager(cfg, base_dir=tmp_path)
     templates = discover_templates(tmp_path / "templates")
@@ -63,43 +63,40 @@ def test_unique_qr_and_strict_session_isolation(tmp_path: Path):
     cam = MockCameraProvider(width=640, height=480)
     cam.connect()
     share = LanShareProvider(sm, cfg.sharing)
+    # Simulate active public Cloudflare Tunnel URL
+    share.tunnel._public_url = "https://demo-photobooth.trycloudflare.com"
 
     meta_a, dir_a = _create_completed_session(sm, cam, share, tpl, compositor)
     meta_b, dir_b = _create_completed_session(sm, cam, share, tpl, compositor)
 
-    # Unique tokens, URLs, and QR files; never localhost
+    assert meta_a.share_url == f"https://demo-photobooth.trycloudflare.com/s/{meta_a.token}"
     assert meta_a.token != meta_b.token
-    assert meta_a.share_url != meta_b.share_url
-    assert "localhost" not in meta_a.share_url
-    assert "127.0.0.1" not in meta_a.share_url
-    assert "192.168.1.50" in meta_a.share_url
     assert not filecmp.cmp(dir_a / "qrcode.png", dir_b / "qrcode.png", shallow=False)
 
     with Image.open(dir_a / "qrcode.png") as qr_img:
         assert qr_img.format == "PNG"
 
     client = share.test_client
-    # Directory listing disabled
     assert client.get("/").status_code == 403
     assert client.get("/s/nonexistent-token-123").status_code == 404
 
-    # Session A HTML page shows only Session A
     resp_a = client.get(f"/s/{meta_a.token}")
     assert resp_a.status_code == 200
     body_a = resp_a.data.decode("utf-8")
     assert meta_a.session_id in body_a
     assert meta_b.session_id not in body_a
+    assert "LƯU ẢNH VỀ MÁY" in body_a
     assert "DOWNLOAD PHOTO" in body_a
+    assert "navigator.share" in body_a
 
-    # Final and original downloads work for Session A
     dl_final = client.get(f"/s/{meta_a.token}/final?download=1")
     assert dl_final.status_code == 200
+    assert "attachment" in dl_final.headers.get("Content-Disposition", "")
     assert dl_final.data == (dir_a / "final_photo.jpg").read_bytes()
 
     dl_orig = client.get(f"/s/{meta_a.token}/original/original_01.jpg?download=1")
     assert dl_orig.status_code == 200
     assert dl_orig.data == (dir_a / "original_01.jpg").read_bytes()
 
-    # Path traversal or invalid filename rejected
     assert client.get(f"/s/{meta_a.token}/original/../metadata.json").status_code == 404
     assert client.get(f"/s/{meta_a.token}/original/metadata.json").status_code == 404

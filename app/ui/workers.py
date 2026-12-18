@@ -1,4 +1,4 @@
-"""Background QThread workers for non-blocking Live View and capture/compositing."""
+"""Background QThread workers for non-blocking Live View, Capture, and Post-Frame Finalization."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ logger = get_logger("ui.workers")
 
 
 class LiveViewWorker(QThread):
-    """Continuously polls frames from the active CameraProvider at ~30 FPS."""
+    """Continuously polls Live View frames from the active Canon/Mock CameraProvider."""
 
     frame_ready = Signal(QImage)
     connection_lost = Signal()
@@ -57,14 +57,14 @@ class LiveViewWorker(QThread):
                 paused = self._paused
 
             if cam is None or paused:
-                self.msleep(50)
+                self.msleep(60)
                 continue
 
             if not cam.is_connected():
                 if self._was_connected:
                     self._was_connected = False
                     self.connection_lost.emit()
-                self.msleep(120)
+                self.msleep(150)
                 continue
 
             self._was_connected = True
@@ -77,38 +77,31 @@ class LiveViewWorker(QThread):
                     self.connection_lost.emit()
             except Exception as exc:
                 logger.debug("LiveViewWorker frame error: %s", exc)
-            self.msleep(33)
+            self.msleep(50)
 
 
-class SessionPipelineWorker(QThread):
-    """Runs automated capture, photo compositing, and QR code generation off the UI thread."""
+class CaptureSessionWorker(QThread):
+    """Phase 1 worker: runs countdown and captures all original photos."""
 
     countdown_tick = Signal(int, int, int, bool)  # (shot_num, total, sec_left, is_initial)
     shutter_fired = Signal(int, int)
     photo_captured = Signal(int, int, str)
-    composing_started = Signal()
-    session_completed = Signal(object, str)  # (SessionMetadata, session_dir_str)
-    session_failed = Signal(str, list)  # (error_msg, preserved_photo_paths)
+    capture_completed = Signal(object, str, list)  # (SessionMetadata, session_dir_str, list[str])
+    capture_failed = Signal(str, list)
 
     def __init__(
         self,
         camera: CameraProvider,
         config: AppConfig,
-        template: TemplateConfig,
-        session_manager: SessionManager,
-        share_provider: ShareProvider,
+        default_template: TemplateConfig,
         capture_engine: CaptureEngine,
-        compositor: PhotoCompositor,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self.camera = camera
         self.config = config
-        self.template = template
-        self.session_manager = session_manager
-        self.share_provider = share_provider
+        self.default_template = default_template
         self.capture_engine = capture_engine
-        self.compositor = compositor
         self.cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -125,8 +118,8 @@ class SessionPipelineWorker(QThread):
         try:
             result = self.capture_engine.run_session(
                 camera=self.camera,
-                template_id=self.template.template_id,
-                template_name=self.template.name,
+                template_id=self.default_template.template_id,
+                template_name=self.default_template.name,
                 photo_count=self.config.capture.photo_count,
                 initial_countdown_sec=self.config.capture.initial_countdown_sec,
                 interval_sec=self.config.capture.interval_sec,
@@ -134,25 +127,54 @@ class SessionPipelineWorker(QThread):
                 cancel_event=self.cancel_event,
             )
         except Exception as exc:
-            self.session_failed.emit(str(exc), [])
+            self.capture_failed.emit(str(exc), [])
             return
 
         if not result.success:
-            self.session_failed.emit(
-                result.error_message,
-                [str(p) for p in result.photo_paths],
-            )
+            self.capture_failed.emit(result.error_message, [str(p) for p in result.photo_paths])
             return
 
-        self.composing_started.emit()
-        metadata = result.metadata
-        session_dir = result.session_dir
+        self.capture_completed.emit(
+            result.metadata,
+            str(result.session_dir),
+            [str(p) for p in result.photo_paths],
+        )
 
+
+class FinalizeSessionWorker(QThread):
+    """Phase 2 worker: composes high-res photo with the guest's chosen frame & builds Public QR."""
+
+    session_completed = Signal(object, str)  # (SessionMetadata, session_dir_str)
+    session_failed = Signal(str, list)
+
+    def __init__(
+        self,
+        metadata: SessionMetadata,
+        session_dir: Path,
+        photo_paths: list[Path],
+        template: TemplateConfig,
+        config: AppConfig,
+        session_manager: SessionManager,
+        share_provider: ShareProvider,
+        compositor: PhotoCompositor,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.metadata = metadata
+        self.session_dir = session_dir
+        self.photo_paths = photo_paths
+        self.template = template
+        self.config = config
+        self.session_manager = session_manager
+        self.share_provider = share_provider
+        self.compositor = compositor
+
+    def run(self) -> None:
         try:
-            final_path = session_dir / "final_photo.jpg"
+            final_path = self.session_dir / "final_photo.jpg"
             logo_path = self.config.resolve_path(self.config.logo_path)
             self.compositor.compose(
-                photo_paths=result.photo_paths,
+                photo_paths=self.photo_paths,
                 template=self.template,
                 output_path=final_path,
                 event_name=self.config.event_name,
@@ -160,21 +182,23 @@ class SessionPipelineWorker(QThread):
                 logo_path=logo_path if logo_path.is_file() else None,
             )
 
-            share_url = self.share_provider.build_session_url(metadata, session_dir)
-            qr_path = session_dir / "qrcode.png"
+            share_url = self.share_provider.build_session_url(self.metadata, self.session_dir)
+            qr_path = self.session_dir / "qrcode.png"
             generate_qr_code(share_url, qr_path)
 
-            metadata.final_photo = final_path.name
-            metadata.qr_code_path = qr_path.name
-            metadata.share_url = share_url
-            metadata.status = SessionStatus.COMPLETED.value
-            self.session_manager.save_metadata(session_dir, metadata)
+            self.metadata.template_id = self.template.template_id
+            self.metadata.template_name = self.template.name
+            self.metadata.final_photo = final_path.name
+            self.metadata.qr_code_path = qr_path.name
+            self.metadata.share_url = share_url
+            self.metadata.status = SessionStatus.COMPLETED.value
+            self.session_manager.save_metadata(self.session_dir, self.metadata)
 
-            self.session_completed.emit(metadata, str(session_dir))
+            self.session_completed.emit(self.metadata, str(self.session_dir))
         except Exception as exc:
-            err = f"Lỗi xử lý ảnh hoặc tạo QR: {exc}"
-            logger.exception("Post-capture pipeline failed")
-            metadata.status = SessionStatus.PARTIAL_ERROR.value
-            metadata.error_message = err
-            self.session_manager.save_metadata(session_dir, metadata)
-            self.session_failed.emit(err, [str(p) for p in result.photo_paths])
+            err = f"Lỗi ghép khung ảnh hoặc tạo mã QR: {exc}"
+            logger.exception("FinalizeSessionWorker failed")
+            self.metadata.status = SessionStatus.PARTIAL_ERROR.value
+            self.metadata.error_message = err
+            self.session_manager.save_metadata(self.session_dir, self.metadata)
+            self.session_failed.emit(err, [str(p) for p in self.photo_paths])

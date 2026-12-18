@@ -1,4 +1,4 @@
-"""TEST 3: Photo compositing, aspect ratio preservation, transparent PNG overlay, and templates."""
+"""Tests for photo compositing, multiple templates, aspect ratio safety, and PNG slot detection."""
 
 from __future__ import annotations
 
@@ -8,7 +8,11 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from app.imaging.compositor import PhotoCompositor, fit_image_without_distortion
-from app.imaging.template_loader import discover_templates
+from app.imaging.template_loader import (
+    detect_transparent_slots,
+    discover_templates,
+    ensure_default_assets,
+)
 
 
 def _make_sample_photos(folder: Path) -> list[Path]:
@@ -23,7 +27,6 @@ def _make_sample_photos(folder: Path) -> list[Path]:
     for name, size, color in specs:
         img = Image.new("RGB", size, color)
         draw = ImageDraw.Draw(img)
-        # Draw circle in exact center to verify no distortion in aspect ratio
         cx, cy = size[0] // 2, size[1] // 2
         r = min(size) // 4
         draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255))
@@ -33,42 +36,60 @@ def _make_sample_photos(folder: Path) -> list[Path]:
     return paths
 
 
-def test_fit_image_without_distortion_preserves_circle_aspect():
+def test_fit_image_without_distortion_preserves_aspect():
     src = Image.new("RGB", (1600, 800), (10, 20, 30))
     fitted = fit_image_without_distortion(src, 400, 400, fit_mode="cover")
     assert fitted.size == (400, 400)
-    # 1600x800 scaled uniformly to height 400 becomes 800x400, then center-cropped to 400x400
 
 
-def test_compose_photostrip_and_grid_2x2(tmp_path: Path):
+def test_compose_all_4_default_frames(tmp_path: Path):
     templates_dir = tmp_path / "templates"
     assets_dir = tmp_path / "assets"
-    from app.imaging.template_loader import ensure_default_assets
-
     ensure_default_assets(templates_dir=templates_dir, assets_dir=assets_dir)
     templates = discover_templates(templates_dir)
+    assert len(templates) >= 4
     assert "photostrip_classic" in templates
+    assert "photostrip_minimal_white" in templates
+    assert "photostrip_pastel_pink" in templates
     assert "grid_2x2_modern" in templates
 
     photos = _make_sample_photos(tmp_path / "inputs")
     compositor = PhotoCompositor()
     logo_path = assets_dir / "logo_default.png"
 
-    for tid in ("photostrip_classic", "grid_2x2_modern"):
-        tpl = templates[tid]
+    for tid, tpl in templates.items():
         out_path = tmp_path / f"final_{tid}.jpg"
         result = compositor.compose(
             photo_paths=photos,
             template=tpl,
             output_path=out_path,
             event_name="CLB IT NITC 2026",
-            event_date="2026-12-01",
+            event_date="2026-12-18",
             logo_path=logo_path,
         )
         assert result.is_file()
         with Image.open(result) as im:
             assert im.size == (tpl.canvas_width, tpl.canvas_height)
             assert im.format == "JPEG"
+
+
+def test_auto_detect_transparent_png_slots(tmp_path: Path):
+    # Create an opaque PNG frame with 4 transparent rectangular windows
+    png_path = tmp_path / "custom_frame.png"
+    frame = Image.new("RGBA", (900, 2700), (20, 40, 80, 255))
+    draw = ImageDraw.Draw(frame)
+    expected = [(70, 120, 760, 500), (70, 660, 760, 500), (70, 1200, 760, 500), (70, 1740, 760, 500)]
+    for x, y, w, h in expected:
+        draw.rectangle([x, y, x + w - 1, y + h - 1], fill=(0, 0, 0, 0))
+    frame.save(png_path, format="PNG")
+
+    slots = detect_transparent_slots(png_path)
+    assert len(slots) == 4
+    for slot, (ex, ey, ew, eh) in zip(slots, expected):
+        assert abs(slot.x - ex) <= 2
+        assert abs(slot.y - ey) <= 2
+        assert abs(slot.width - ew) <= 2
+        assert abs(slot.height - eh) <= 2
 
 
 def test_custom_template_without_code_changes(tmp_path: Path):
@@ -96,6 +117,6 @@ def test_custom_template_without_code_changes(tmp_path: Path):
     assert "custom_event" in templates
     photos = _make_sample_photos(tmp_path / "inputs")
     out = tmp_path / "custom_out.jpg"
-    PhotoCompositor().compose(photos, templates["custom_event"], out, "Custom", "2026-12-01")
+    PhotoCompositor().compose(photos, templates["custom_event"], out, "Custom", "2026-12-18")
     with Image.open(out) as im:
         assert im.size == (1000, 800)
