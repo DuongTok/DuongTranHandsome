@@ -74,7 +74,9 @@ def _filter_dataclass_fields(cls, raw: dict[str, Any]) -> dict[str, Any]:
 class AppConfig:
     event_name: str = "DIGITAL PHOTOBOOTH 2026"
     event_folder: str = "NITC_Event_2026"
-    event_date: str = field(default_factory=lambda: date.today().isoformat())
+    # Để trống = mỗi lượt chụp tự in ngày hôm nay (xem effective_event_date).
+    # Không lưu ngày cụ thể làm mặc định, kẻo config.json giữ mãi ngày đầu tiên mở app.
+    event_date: str = ""
     storage_root: str = "Photobooth"
     templates_dir: str = "templates"
     logo_path: str = "assets/logo_default.png"
@@ -89,6 +91,10 @@ class AppConfig:
         root = base_dir or get_project_root()
         p = Path(raw_path)
         return p if p.is_absolute() else (root / p)
+
+    def effective_event_date(self) -> str:
+        """Ngày in lên ảnh: ngày Admin nhập, hoặc hôm nay nếu ô ngày để trống."""
+        return self.event_date.strip() or date.today().isoformat()
 
     def validate(self) -> None:
         """Clamp and validate configuration constraints."""
@@ -116,7 +122,7 @@ class AppConfig:
         cfg = cls(
             event_name=data.get("event_name", cls.event_name),
             event_folder=data.get("event_folder", cls.event_folder),
-            event_date=data.get("event_date", date.today().isoformat()),
+            event_date=str(data.get("event_date", "") or ""),
             storage_root=data.get("storage_root", cls.storage_root),
             templates_dir=data.get("templates_dir", cls.templates_dir),
             logo_path=data.get("logo_path", cls.logo_path),

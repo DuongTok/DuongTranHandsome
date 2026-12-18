@@ -196,7 +196,7 @@ class FrameSelectView(QWidget):
                 photo_paths=self._photo_paths,
                 template=tpl,
                 event_name=self._config.event_name,
-                event_date=self._config.event_date,
+                event_date=self._config.effective_event_date(),
                 logo_path=logo_file if logo_file.is_file() else None,
                 preview_max_dim=780,
             )

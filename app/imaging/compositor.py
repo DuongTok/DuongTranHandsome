@@ -99,6 +99,20 @@ def _resolve_slots_for_count(template: TemplateConfig, count: int) -> list[Photo
     return slots
 
 
+def _pair_photos_with_slots(
+    photo_paths: list[Path], template: TemplateConfig
+) -> list[tuple[Path, PhotoSlot]]:
+    """Ghép ảnh vào ô khi khách chọn khung SAU khi chụp (số ảnh có thể khác số ô).
+
+    - Khung có ô: lấp kín MỌI ô. Ít ảnh hơn ô -> lặp lại ảnh (không để lộ lỗ trong suốt);
+      nhiều ảnh hơn ô -> chỉ dùng số ảnh đầu vừa đủ ô (không đặt ảnh ra ngoài ô, bị khung che).
+    - Khung không khai báo ô: dựng lưới tự động như trước.
+    """
+    if not template.slots:
+        return list(zip(photo_paths, _resolve_slots_for_count(template, len(photo_paths))))
+    return [(photo_paths[i % len(photo_paths)], slot) for i, slot in enumerate(template.slots)]
+
+
 class PhotoCompositor:
     """Renders captured photos, template overlay, club logo, event name, and date."""
 
@@ -120,8 +134,7 @@ class PhotoCompositor:
         bg_rgba = ImageColor.getcolor(bg_hex, "RGBA")
         canvas = Image.new("RGBA", (template.canvas_width, template.canvas_height), bg_rgba)
 
-        slots = _resolve_slots_for_count(template, len(photo_paths))
-        for photo_path, slot in zip(photo_paths, slots):
+        for photo_path, slot in _pair_photos_with_slots(photo_paths, template):
             with Image.open(photo_path) as raw_img:
                 fitted = fit_image_without_distortion(
                     raw_img,

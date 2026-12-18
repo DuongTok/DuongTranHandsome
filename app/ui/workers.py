@@ -178,7 +178,7 @@ class FinalizeSessionWorker(QThread):
                 template=self.template,
                 output_path=final_path,
                 event_name=self.config.event_name,
-                event_date=self.config.event_date,
+                event_date=self.config.effective_event_date(),
                 logo_path=logo_path if logo_path.is_file() else None,
             )
 

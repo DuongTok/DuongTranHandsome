@@ -23,6 +23,7 @@ class SessionManager:
         self.config = config
         self.base_dir = base_dir
         self._lock = threading.Lock()
+        self._token_index: dict[str, Path] = {}
 
     @property
     def storage_root(self) -> Path:
@@ -73,6 +74,7 @@ class SessionManager:
                 status=SessionStatus.CREATED.value,
             )
             self.save_metadata(session_dir, metadata)
+            self._token_index[token] = session_dir
             logger.info("Created session %s in %s", session_id, session_dir)
             return metadata, session_dir
 
@@ -128,7 +130,36 @@ class SessionManager:
         """Securely resolve a session strictly by exact constant-time token match."""
         if not token or len(token) < 8:
             return None
+        # Đường nhanh: tra chỉ mục token -> thư mục phiên (không đọc lại mọi metadata.json).
+        with self._lock:
+            cached_dir = self._token_index.get(token)
+        if cached_dir is not None:
+            meta = self.load_metadata(cached_dir)
+            if meta is not None and self._token_equal(meta.token, token):
+                return meta, cached_dir
+        # Chưa có trong chỉ mục (phiên tạo trước khi mở app, hoặc thư mục bị di chuyển):
+        # quét một lần rồi dựng lại chỉ mục.
+        found: tuple[SessionMetadata, Path] | None = None
+        index: dict[str, Path] = {}
         for meta, session_dir in self.iter_all_sessions():
-            if secrets.compare_digest(meta.token, token):
-                return meta, session_dir
-        return None
+            index[meta.token] = session_dir
+            if found is None and self._token_equal(meta.token, token):
+                found = (meta, session_dir)
+        with self._lock:
+            self._token_index = index
+        return found
+
+    @staticmethod
+    def _token_equal(a: str, b: str) -> bool:
+        # compare_digest với str chứa ký tự ngoài ASCII sẽ ném TypeError (-> lỗi 500),
+        # nên so sánh trên bytes UTF-8.
+        return secrets.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+    def mark_retaken(self, session_dir: Path) -> None:
+        """Đánh dấu phiên đã được khách chụp lại: giữ ảnh, nhưng link QR cũ thôi phục vụ."""
+        meta = self.load_metadata(session_dir)
+        if meta is None:
+            return
+        meta.status = SessionStatus.RETAKEN.value
+        self.save_metadata(session_dir, meta)
+        logger.info("Session %s marked as retaken", meta.session_id)

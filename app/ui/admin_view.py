@@ -255,6 +255,7 @@ class AdminView(QWidget):
         self.event_name_edit = QLineEdit()
         self.event_folder_edit = QLineEdit()
         self.event_date_edit = QLineEdit()
+        self.event_date_edit.setPlaceholderText("Để trống = tự in ngày hôm nay")
         self.template_combo = QComboBox()
         self.template_combo.currentIndexChanged.connect(self._update_template_info)
         self.template_info_label = QLabel()

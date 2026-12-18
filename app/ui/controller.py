@@ -49,6 +49,7 @@ class PhotoboothController(QObject):
         self._capture_worker: CaptureSessionWorker | None = None
         self._finalize_worker: FinalizeSessionWorker | None = None
         self._pending_session: tuple[SessionMetadata, Path, list[Path]] | None = None
+        self._last_session_dir: Path | None = None
         self._shutting_down = False
 
         self.guest_window = GuestWindow(compositor=self.compositor)
@@ -333,6 +334,7 @@ class PhotoboothController(QObject):
 
     def _on_session_completed(self, metadata: SessionMetadata, session_dir_str: str) -> None:
         self._pending_session = None
+        self._last_session_dir = Path(session_dir_str)
         self.sound.play("complete")
         is_pub = metadata.share_url.startswith("https://")
         self.guest_window.show_result(metadata, Path(session_dir_str), self.config, is_public_url=is_pub)
@@ -354,6 +356,15 @@ class PhotoboothController(QObject):
         self._return_to_kiosk()
 
     def _handle_retake(self) -> None:
+        # Khóa link QR của lượt cũ (ảnh vẫn giữ trên máy để Admin xem ở Lịch sử),
+        # để người khác không mở lại được ảnh khách vừa bỏ.
+        old_dir = self._pending_session[1] if self._pending_session else self._last_session_dir
+        if old_dir is not None:
+            try:
+                self.session_manager.mark_retaken(old_dir)
+            except Exception as exc:
+                logger.warning("Could not mark session as retaken: %s", exc)
+        self._last_session_dir = None
         self._pending_session = None
         self._return_to_kiosk()
         self.start_capture_session()

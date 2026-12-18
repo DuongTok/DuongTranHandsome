@@ -12,7 +12,7 @@ from waitress import create_server
 
 from app.core.config import SharingConfig
 from app.core.logger import get_logger
-from app.core.models import SessionMetadata
+from app.core.models import SessionMetadata, SessionStatus
 from app.core.session_manager import SessionManager
 from app.sharing.base import ShareProvider
 from app.sharing.network import check_windows_firewall_status, detect_lan_ip
@@ -206,6 +206,16 @@ _DOWNLOAD_PAGE_HTML = """<!DOCTYPE html>
 """
 
 
+_RETAKEN_PAGE = (
+    '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8" />'
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0" />'
+    '<title>Lượt chụp đã được chụp lại</title></head>'
+    '<body style="font-family:sans-serif;background:#0B192C;color:#F8FAFC;text-align:center;padding:40px 18px">'
+    '<h2>Lượt chụp này đã được chụp lại</h2>'
+    '<p>Vui lòng quét <b>mã QR mới</b> trên màn hình Photobooth để nhận ảnh.</p></body></html>'
+)
+
+
 class LanShareProvider(ShareProvider):
     """Serves isolated per-session photos via Waitress + automatic Public Cloudflare Tunnel."""
 
@@ -241,6 +251,8 @@ class LanShareProvider(ShareProvider):
             if found is None:
                 abort(404)
             meta, session_dir = found
+            if meta.status == SessionStatus.RETAKEN.value:
+                return _RETAKEN_PAGE, 410
             has_final = bool(meta.final_photo and (session_dir / meta.final_photo).is_file())
             originals = [
                 name for name in meta.original_photos if (session_dir / name).is_file()
@@ -261,6 +273,8 @@ class LanShareProvider(ShareProvider):
             if found is None:
                 abort(404)
             meta, session_dir = found
+            if meta.status == SessionStatus.RETAKEN.value:
+                return _RETAKEN_PAGE, 410
             if not meta.final_photo:
                 abort(404)
             file_path = (session_dir / meta.final_photo).resolve()
@@ -282,6 +296,8 @@ class LanShareProvider(ShareProvider):
             if found is None:
                 abort(404)
             meta, session_dir = found
+            if meta.status == SessionStatus.RETAKEN.value:
+                return _RETAKEN_PAGE, 410
             if filename not in meta.original_photos:
                 abort(404)
             file_path = (session_dir / filename).resolve()
@@ -311,12 +327,22 @@ class LanShareProvider(ShareProvider):
         with self._lock:
             if self._running:
                 return
-            server = create_server(
-                self._app,
-                host="0.0.0.0",
-                port=self.sharing_cfg.port,
-                threads=8,
-            )
+            server = None
+            wanted = int(self.sharing_cfg.port)
+            # Cổng bị app khác chiếm (Zalo, Skype, một bản photobooth cũ đang chạy...)
+            # -> thử vài cổng kế tiếp thay vì làm app crash ngay lúc khởi động.
+            candidates = [wanted] if wanted == 0 else [wanted + i for i in range(10)]
+            last_exc: Exception | None = None
+            for port in candidates:
+                try:
+                    server = create_server(self._app, host="0.0.0.0", port=port, threads=8)
+                    break
+                except OSError as exc:
+                    last_exc = exc
+                    logger.warning("Port %d đang bận (%s), thử cổng khác...", port, exc)
+            if server is None:
+                logger.error("Không mở được máy chủ chia sẻ: %s", last_exc)
+                return
             self._bound_port = int(server.effective_port)
             self._server = server
             self._running = True
