@@ -42,16 +42,12 @@ def test_fit_image_without_distortion_preserves_aspect():
     assert fitted.size == (400, 400)
 
 
-def test_compose_all_4_default_frames(tmp_path: Path):
+def test_compose_prom_frames(tmp_path: Path):
     templates_dir = tmp_path / "templates"
     assets_dir = tmp_path / "assets"
     ensure_default_assets(templates_dir=templates_dir, assets_dir=assets_dir)
     templates = discover_templates(templates_dir)
-    assert len(templates) >= 4
-    assert "photostrip_classic" in templates
-    assert "photostrip_minimal_white" in templates
-    assert "photostrip_pastel_pink" in templates
-    assert "grid_2x2_modern" in templates
+    assert list(templates.keys()) == ["prom_night_1", "prom_night_2", "prom_night_3", "prom_night_4"]
 
     photos = _make_sample_photos(tmp_path / "inputs")
     compositor = PhotoCompositor()
@@ -63,8 +59,8 @@ def test_compose_all_4_default_frames(tmp_path: Path):
             photo_paths=photos,
             template=tpl,
             output_path=out_path,
-            event_name="CLB IT NITC 2026",
-            event_date="2026-12-18",
+            event_name="THE LAST DANCE • PROM NIGHT NITC 2026",
+            event_date="2026-12-19",
             logo_path=logo_path,
         )
         assert result.is_file()
@@ -120,3 +116,17 @@ def test_custom_template_without_code_changes(tmp_path: Path):
     PhotoCompositor().compose(photos, templates["custom_event"], out, "Custom", "2026-12-18")
     with Image.open(out) as im:
         assert im.size == (1000, 800)
+
+
+def test_prom_night_templates_are_distinct_and_valid():
+    templates = discover_templates()
+    assert list(templates.keys()) == ["prom_night_1", "prom_night_2", "prom_night_3", "prom_night_4"]
+    names = {t.name for t in templates.values()}
+    assert len(names) == 4
+    for tid, tpl in templates.items():
+        assert len(tpl.slots) == 4, f"{tid} should have 4 slots"
+    # 2 vertical photostrips (900x2700) + 2 horizontal 2x2 rectangular cards (1800x1200)
+    vertical = [t for t in templates.values() if t.canvas_height > t.canvas_width]
+    horizontal = [t for t in templates.values() if t.canvas_width > t.canvas_height]
+    assert len(vertical) == 2
+    assert len(horizontal) == 2

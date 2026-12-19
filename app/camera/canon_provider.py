@@ -67,12 +67,14 @@ class CanonDSLRProvider(CameraProvider):
         digicam_url: str = "http://127.0.0.1:5513",
         digicam_exe_dir: str = "",
         live_view_enabled: bool = True,
+        use_autofocus: bool = False,
         capture_timeout_sec: int = 15,
         mirror_preview: bool = False,
     ) -> None:
         self.digicam_url = digicam_url.rstrip("/")
         self.digicam_exe_dir = digicam_exe_dir
         self.live_view_enabled = live_view_enabled
+        self.use_autofocus = use_autofocus
         self.capture_timeout_sec = max(5, int(capture_timeout_sec))
         self.mirror_preview = mirror_preview
 
@@ -215,6 +217,9 @@ class CanonDSLRProvider(CameraProvider):
             raw = self._http_get("/liveview.jpg", timeout=1.5)
             if not raw or len(raw) < 512:
                 self._consecutive_lv_failures += 1
+                if self._consecutive_lv_failures == 6:
+                    # Gently re-open Live View in case shutter release paused it
+                    self._http_get("/?CMD=LiveViewWnd_Show", timeout=1.5)
                 if self._consecutive_lv_failures >= 25:
                     # Verify camera health before declaring disconnect
                     if self._probe_webserver_camera() is None:
@@ -241,70 +246,194 @@ class CanonDSLRProvider(CameraProvider):
         last_size = -1
         while time.monotonic() < deadline:
             if path.is_file():
-                size = path.stat().st_size
-                if size > 10_000 and size == last_size:
-                    return True
-                last_size = size
-            time.sleep(0.2)
+                try:
+                    size = path.stat().st_size
+                    if size > 10_000 and size == last_size:
+                        with path.open("rb") as f:
+                            f.read(16)
+                        return True
+                    last_size = size
+                except PermissionError:
+                    pass
+            time.sleep(0.15)
         return path.is_file() and path.stat().st_size > 10_000
 
+    def _run_remote_cmd(self, remote_exe: Path, args: list[str]) -> tuple[bool, str]:
+        creationflags = subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0
+        proc = subprocess.run(
+            [str(remote_exe), *args],
+            capture_output=True,
+            text=True,
+            timeout=self.capture_timeout_sec,
+            check=False,
+            creationflags=creationflags,
+        )
+        out = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        ok = proc.returncode == 0 and "response:error" not in out.lower()
+        return ok, out
+
+    def _configure_session_output(self, remote_exe: Path | None, target: Path) -> str:
+        """Set digiCamControl session folder & filename stem so capturenoaf writes directly to target."""
+        folder_str = str(target.parent.resolve())
+        stem_str = target.stem
+        enc_folder = urllib.parse.quote(folder_str, safe="")
+        enc_stem = urllib.parse.quote(stem_str, safe="")
+
+        self._http_get_text(f"/?slc=set&param1=session.folder&param2={enc_folder}", timeout=2.0)
+        self._http_get_text(f"/?slc=set&param1=session.filenametemplate&param2={enc_stem}", timeout=2.0)
+
+        cur_folder = (self._http_get_text("/?slc=get&param1=session.folder", timeout=1.5) or "").strip()
+        cur_stem = (self._http_get_text("/?slc=get&param1=session.filenametemplate", timeout=1.5) or "").strip()
+
+        folder_matches = False
+        if cur_folder:
+            try:
+                folder_matches = Path(cur_folder).resolve() == target.parent.resolve()
+            except OSError:
+                folder_matches = False
+
+        if remote_exe is not None and (not folder_matches or cur_stem != stem_str):
+            if not folder_matches:
+                self._run_remote_cmd(remote_exe, ["/c", "set", "session.folder", folder_str])
+            if cur_stem != stem_str:
+                self._run_remote_cmd(remote_exe, ["/c", "set", "session.filenametemplate", stem_str])
+            cur_folder = (self._http_get_text("/?slc=get&param1=session.folder", timeout=1.5) or folder_str).strip()
+
+        return cur_folder or folder_str
+
+    def _copy_file_with_retry(self, src: Path, dst: Path) -> None:
+        """Copy captured JPEG to dst safely with brief retries for Windows file locks."""
+        try:
+            if src.resolve() == dst.resolve():
+                return
+        except OSError:
+            pass
+
+        last_exc: Exception | None = None
+        for _ in range(20):
+            try:
+                shutil.copy2(src, dst)
+                return
+            except (PermissionError, OSError) as exc:
+                last_exc = exc
+                time.sleep(0.15)
+        raise CameraError(f"Không thể sao chép ảnh từ {src.name}: {last_exc}")
+
+    def _find_new_local_jpeg(self, folder: Path, before_names: set[str]) -> Path | None:
+        if not folder.is_dir():
+            return None
+        candidates: list[Path] = []
+        for entry in folder.iterdir():
+            if (
+                entry.is_file()
+                and entry.suffix.lower() in (".jpg", ".jpeg")
+                and entry.name.lower() not in before_names
+            ):
+                candidates.append(entry)
+        if not candidates:
+            return None
+        candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return candidates[0]
+
     def _capture_via_webserver(self, output_path: Path) -> None:
-        # Prefer CameraControlRemoteCmd.exe /c capture <output_path> when available
+        remote_exe: Path | None = None
         if self._install_dir is not None:
-            remote_exe = self._install_dir / "CameraControlRemoteCmd.exe"
-            if remote_exe.is_file():
-                creationflags = subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0
-                proc = subprocess.run(
-                    [str(remote_exe), "/c", "capture", str(output_path)],
-                    capture_output=True,
-                    text=True,
-                    timeout=self.capture_timeout_sec,
-                    check=False,
-                    creationflags=creationflags,
-                )
-                if proc.returncode == 0 and self._wait_for_stable_file(output_path, 4.0):
+            candidate_exe = self._install_dir / "CameraControlRemoteCmd.exe"
+            if candidate_exe.is_file():
+                remote_exe = candidate_exe
+
+        before_names = {
+            p.name.lower()
+            for p in output_path.parent.iterdir()
+            if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg")
+        }
+        prev_file = self._http_get_text("/?slc=get&param1=lastcaptured", timeout=1.5) or ""
+
+        active_folder = self._configure_session_output(remote_exe, output_path)
+
+        # Trigger shutter:
+        # - Default (use_autofocus=False): instant capturenoaf (zero lens hunting, no Canon 8D01 AF error)
+        # - Optional (use_autofocus=True): AF capture first, auto-fallback to capturenoaf if AF fails
+        if self.use_autofocus:
+            if remote_exe is not None:
+                ok, out = self._run_remote_cmd(remote_exe, ["/c", "capture", str(output_path)])
+                if not ok:
+                    logger.warning(
+                        "Canon AF capture returned error (%s); retrying with capturenoaf...",
+                        out,
+                    )
+                    active_folder = self._configure_session_output(remote_exe, output_path)
+                    ok, out = self._run_remote_cmd(remote_exe, ["/c", "capturenoaf"])
+                    if not ok:
+                        self._http_get_text("/?CMD=CaptureNoAf", timeout=float(self.capture_timeout_sec))
+            else:
+                res = self._http_get_text("/?CMD=Capture", timeout=float(self.capture_timeout_sec))
+                if res is None:
+                    raise CameraDisconnectedError("Không gửi được lệnh chụp tới digiCamControl Webserver.")
+                if "error" in res.lower():
+                    self._http_get_text("/?CMD=CaptureNoAf", timeout=float(self.capture_timeout_sec))
+        else:
+            if remote_exe is not None:
+                ok, out = self._run_remote_cmd(remote_exe, ["/c", "capturenoaf"])
+                if not ok:
+                    logger.warning("capturenoaf via RemoteCmd failed (%s); trying HTTP CaptureNoAf...", out)
+                    res = self._http_get_text("/?CMD=CaptureNoAf", timeout=float(self.capture_timeout_sec))
+                    if res is None:
+                        raise CameraDisconnectedError("Không gửi được lệnh chụp tới digiCamControl Webserver.")
+            else:
+                res = self._http_get_text("/?CMD=CaptureNoAf", timeout=float(self.capture_timeout_sec))
+                if res is None:
+                    raise CameraDisconnectedError("Không gửi được lệnh chụp tới digiCamControl Webserver.")
+
+        # Wait for the new JPEG either directly at output_path, in output_path.parent, or via lastcaptured
+        deadline = time.monotonic() + self.capture_timeout_sec
+        while time.monotonic() < deadline:
+            remaining = max(0.5, deadline - time.monotonic())
+            if output_path.is_file() and self._wait_for_stable_file(output_path, min(2.0, remaining)):
+                return
+
+            new_local = self._find_new_local_jpeg(output_path.parent, before_names)
+            if new_local is not None and self._wait_for_stable_file(new_local, min(2.0, remaining)):
+                self._copy_file_with_retry(new_local, output_path)
+                if new_local.resolve() != output_path.resolve():
+                    new_local.unlink(missing_ok=True)
+                return
+
+            current = self._http_get_text("/?slc=get&param1=lastcaptured", timeout=1.5) or ""
+            if current and current != prev_file and current not in ("?", "-"):
+                local_candidates = [
+                    Path(current),
+                    output_path.parent / Path(current).name,
+                ]
+                if active_folder:
+                    local_candidates.append(Path(active_folder) / Path(current).name)
+
+                for cand in local_candidates:
+                    if cand.is_file() and self._wait_for_stable_file(cand, min(2.0, remaining)):
+                        self._copy_file_with_retry(cand, output_path)
+                        return
+
+                encoded = urllib.parse.quote(Path(current).name)
+                img_bytes = self._http_get(f"/image/{encoded}", timeout=float(self.capture_timeout_sec))
+                if img_bytes and len(img_bytes) > 10_000:
+                    output_path.write_bytes(img_bytes)
                     return
 
-        # Fallback: pure HTTP Webserver capture + download lastcaptured image
-        prev_file = self._http_get_text("/?slc=get&param1=lastcaptured", timeout=2.0) or ""
-        res = self._http_get_text("/?CMD=Capture", timeout=float(self.capture_timeout_sec))
-        if res is None:
-            raise CameraDisconnectedError("Không gửi được lệnh chụp tới digiCamControl Webserver.")
+            time.sleep(0.15)
 
-        deadline = time.monotonic() + self.capture_timeout_sec
-        captured_name = ""
-        while time.monotonic() < deadline:
-            current = self._http_get_text("/?slc=get&param1=lastcaptured", timeout=2.0) or ""
-            if current and current != prev_file and current not in ("?", "-"):
-                captured_name = current
-                break
-            time.sleep(0.25)
-
-        if not captured_name:
-            raise CameraError(
-                "Máy ảnh Canon không trả về file ảnh mới trong thời gian chờ. "
-                "Kiểm tra lấy nét (AF/MF), thẻ nhớ và dây USB."
-            )
-
-        # If digiCamControl returned a local absolute path, copy directly; else download via HTTP /image/<name>
-        maybe_local = Path(captured_name)
-        if maybe_local.is_file() and maybe_local.stat().st_size > 10_000:
-            shutil.copy2(maybe_local, output_path)
-            return
-
-        encoded = urllib.parse.quote(Path(captured_name).name)
-        img_bytes = self._http_get(f"/image/{encoded}", timeout=float(self.capture_timeout_sec))
-        if not img_bytes or len(img_bytes) < 10_000:
-            raise CameraError(f"Tải file ảnh '{captured_name}' từ digiCamControl thất bại.")
-        output_path.write_bytes(img_bytes)
+        raise CameraError(
+            "Máy ảnh Canon không trả về file ảnh mới trong thời gian chờ. "
+            "Kiểm tra gạt lấy nét MF trên ống kính, chế độ Save to PC, pin và dây USB."
+        )
 
     def _capture_via_cli(self, output_path: Path) -> None:
         if self._install_dir is None:
             raise CameraDisconnectedError("Không tìm thấy thư mục cài đặt digiCamControl.")
         cmd_exe = self._install_dir / "CameraControlCmd.exe"
         creationflags = subprocess.CREATE_NO_WINDOW if sys.platform.startswith("win") else 0
+        capture_flag = "/capture" if self.use_autofocus else "/capturenoaf"
         proc = subprocess.run(
-            [str(cmd_exe), "/filename", str(output_path), "/capture"],
+            [str(cmd_exe), "/filename", str(output_path), capture_flag],
             capture_output=True,
             text=True,
             timeout=self.capture_timeout_sec,
@@ -314,6 +443,29 @@ class CanonDSLRProvider(CameraProvider):
         if proc.returncode != 0 or not self._wait_for_stable_file(output_path, 3.0):
             err_detail = (proc.stderr or proc.stdout or "").strip()
             raise CameraError(f"Chụp ảnh qua CameraControlCmd thất bại: {err_detail}")
+
+    def _read_captured_image_with_retry(
+        self, target: Path, output_path: Path | None
+    ) -> np.ndarray:
+        """Read captured JPEG with retry in case digiCamControl holds a brief preview lock."""
+        last_exc: Exception | None = None
+        for _ in range(25):
+            try:
+                with Image.open(target) as img:
+                    orientation = img.getexif().get(274, 1)  # 274 = Orientation
+                    normalized = ImageOps.exif_transpose(img).convert("RGB")
+                    self._actual_resolution = (normalized.width, normalized.height)
+                    arr = np.asarray(normalized, dtype=np.uint8)
+                # Preserve the genuine Canon JPEG untouched unless EXIF rotation needs baking in
+                if output_path is not None and orientation not in (None, 1):
+                    tmp_out = output_path.with_suffix(".norm.tmp.jpg")
+                    Image.fromarray(arr).save(tmp_out, format="JPEG", quality=95, subsampling=0)
+                    tmp_out.replace(output_path)
+                return arr
+            except (PermissionError, OSError) as exc:
+                last_exc = exc
+                time.sleep(0.15)
+        raise CameraError(f"Không đọc được file ảnh sau khi chụp ({target.name}): {last_exc}")
 
     def capture_photo(self, output_path: Path | None = None) -> np.ndarray:
         with self._lock:
@@ -333,14 +485,7 @@ class CanonDSLRProvider(CameraProvider):
                 else:
                     raise CameraDisconnectedError("Chế độ điều khiển Canon chưa sẵn sàng.")
 
-                # Validate JPEG & normalize EXIF rotation
-                with Image.open(target) as img:
-                    normalized = ImageOps.exif_transpose(img).convert("RGB")
-                    self._actual_resolution = (normalized.width, normalized.height)
-                    if output_path is not None:
-                        normalized.save(output_path, format="JPEG", quality=95, subsampling=0)
-                    arr = np.asarray(normalized, dtype=np.uint8)
-                return arr
+                return self._read_captured_image_with_retry(target, output_path)
             finally:
                 if output_path is None and target.exists():
                     target.unlink(missing_ok=True)
@@ -355,6 +500,7 @@ class CanonDSLRProvider(CameraProvider):
             details={
                 "backend": f"digiCamControl ({self._mode})",
                 "live_view": self.live_view_enabled and self._mode == "webserver",
+                "use_autofocus": self.use_autofocus,
                 "install_found": self.install_dir is not None,
             },
         )

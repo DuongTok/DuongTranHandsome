@@ -26,6 +26,7 @@ def _make_jpeg_bytes(w: int, h: int, color: tuple[int, int, int]) -> bytes:
 
 class _FakeDigiCamHandler(BaseHTTPRequestHandler):
     shot_counter = 0
+    capture_paths: list[str] = []
 
     def log_message(self, format, *args):  # noqa: A002
         return
@@ -44,7 +45,16 @@ class _FakeDigiCamHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "image/jpeg")
             self.end_headers()
             self.wfile.write(_make_jpeg_bytes(640, 426, (40, 90, 160)))
+        elif "slc=set&param1=session." in self.path:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"OK")
+        elif "slc=get&param1=session." in self.path:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"")
         elif "CMD=Capture" in self.path:
+            type(self).capture_paths.append(self.path)
             type(self).shot_counter += 1
             self.send_response(200)
             self.end_headers()
@@ -65,8 +75,10 @@ class _FakeDigiCamHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
 
-def test_canon_provider_webserver_live_view_and_capture(tmp_path: Path):
+def test_canon_provider_webserver_live_view_and_capture(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("app.camera.canon_provider.find_digicamcontrol_dir", lambda *_a, **_kw: None)
     _FakeDigiCamHandler.shot_counter = 0
+    _FakeDigiCamHandler.capture_paths = []
     server = HTTPServer(("127.0.0.1", 0), _FakeDigiCamHandler)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -79,6 +91,7 @@ def test_canon_provider_webserver_live_view_and_capture(tmp_path: Path):
             live_view_enabled=True,
             capture_timeout_sec=5,
         )
+        assert cam.use_autofocus is False
         assert cam.connect() is True
         assert cam.is_connected() is True
         info = cam.get_camera_info()
@@ -93,6 +106,7 @@ def test_canon_provider_webserver_live_view_and_capture(tmp_path: Path):
         photo = cam.capture_photo(out)
         assert photo.shape == (1200, 1800, 3)
         assert out.is_file() and out.stat().st_size > 10_000
+        assert any("CMD=CaptureNoAf" in p for p in _FakeDigiCamHandler.capture_paths)
 
         cam.disconnect()
         assert cam.is_connected() is False
@@ -101,7 +115,8 @@ def test_canon_provider_webserver_live_view_and_capture(tmp_path: Path):
         server.server_close()
 
 
-def test_canon_provider_unplugged_returns_false(tmp_path: Path):
+def test_canon_provider_unplugged_returns_false(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("app.camera.canon_provider.find_digicamcontrol_dir", lambda *_a, **_kw: None)
     cam = CanonDSLRProvider(digicam_url="http://127.0.0.1:59999", digicam_exe_dir=str(tmp_path))
     assert cam.connect() is False
     assert not cam.is_connected()

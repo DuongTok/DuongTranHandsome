@@ -1,4 +1,4 @@
-"""Final composite preview, unique Public QR code screen, and auto-return timer."""
+"""Prom Night QR Result view: final framed photo beside decorated QR card over stage backdrop."""
 
 from __future__ import annotations
 
@@ -20,14 +20,17 @@ from app.core.models import SessionMetadata
 
 
 class ResultView(QWidget):
-    """Displays final composite photo, session Public/LAN QR code, and return/retake controls."""
+    """Displays the final framed photo alongside the decorated Prom Night QR card."""
 
     done_requested = Signal()
     retake_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setStyleSheet("background: transparent;")
         self._seconds_left = 45
+        self._last_share_url = ""
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self._on_tick)
@@ -35,79 +38,83 @@ class ResultView(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 22, 28, 24)
-        root.setSpacing(16)
+        root.setContentsMargins(150, 86, 150, 34)
+        root.setSpacing(18)
 
-        header = QHBoxLayout()
-        self.title_label = QLabel("🎉 ẢNH CỦA BẠN ĐÃ HOÀN TẤT!")
-        self.title_label.setStyleSheet("font-size: 26px; font-weight: 900; color: #FFFFFF;")
-        header.addWidget(self.title_label, 1)
+        # Center row: Left = Final framed photostrip | Right = Decorated Prom Night QR card
+        root.addStretch(1)
+        center_row = QHBoxLayout()
+        center_row.setSpacing(36)
+        center_row.addStretch(1)
 
-        self.auto_return_label = QLabel("Tự quay về sau 45s")
-        self.auto_return_label.setStyleSheet(
-            "background-color: rgba(14, 165, 233, 0.2); color: #7DD3FC; "
-            "padding: 8px 16px; border-radius: 12px; font-weight: 700; font-size: 14px;"
+        photo_frame = QFrame()
+        photo_frame.setStyleSheet(
+            "background-color: rgba(247, 232, 197, 0.96); "
+            "border: 4px solid #E5B34B; border-radius: 22px;"
         )
-        header.addWidget(self.auto_return_label)
-        root.addLayout(header)
+        pf_layout = QVBoxLayout(photo_frame)
+        pf_layout.setContentsMargins(10, 10, 10, 10)
+        self.photo_preview_label = QLabel()
+        self.photo_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.photo_preview_label.setStyleSheet("border: none; background: transparent; border-radius: 14px;")
+        pf_layout.addWidget(self.photo_preview_label)
+        center_row.addWidget(photo_frame, 0, Qt.AlignmentFlag.AlignCenter)
 
-        content = QHBoxLayout()
-        content.setSpacing(24)
-
-        photo_card = QFrame()
-        photo_card.setObjectName("Card")
-        pl = QVBoxLayout(photo_card)
-        pl.setContentsMargins(16, 16, 16, 16)
-        self.final_photo_label = QLabel("Đang tải ảnh...")
-        self.final_photo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.final_photo_label.setMinimumSize(500, 440)
-        pl.addWidget(self.final_photo_label, 1)
-        content.addWidget(photo_card, 3)
-
-        qr_card = QFrame()
-        qr_card.setObjectName("WhiteCard")
-        qr_card.setMaximumWidth(460)
-        ql = QVBoxLayout(qr_card)
-        ql.setContentsMargins(24, 24, 24, 24)
-        ql.setSpacing(12)
-
-        qr_heading = QLabel("QUÉT MÃ QR ĐỂ LƯU ẢNH")
-        qr_heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        qr_heading.setStyleSheet("font-size: 20px; font-weight: 900; color: #0B192C;")
-        ql.addWidget(qr_heading)
-
-        self.qr_image_label = QLabel()
+        qr_wrap = QLabel()
+        self.qr_image_label = qr_wrap
         self.qr_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qr_image_label.setMinimumSize(260, 260)
-        ql.addWidget(self.qr_image_label)
+        self.qr_image_label.setStyleSheet(
+            "background-color: #F7EDD6; border: 4px solid #E5B34B; "
+            "border-radius: 28px; padding: 8px;"
+        )
+        center_row.addWidget(self.qr_image_label, 0, Qt.AlignmentFlag.AlignCenter)
 
+        center_row.addStretch(1)
+        root.addLayout(center_row)
+        root.addStretch(1)
+
+        # Hidden reference label for automated tests
         self.url_label = QLabel("")
-        self.url_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.url_label.setWordWrap(True)
-        self.url_label.setStyleSheet("color: #0284C7; font-size: 12px; font-weight: 600;")
-        ql.addWidget(self.url_label)
+        self.url_label.setVisible(False)
 
-        self.network_info_label = QLabel()
-        self.network_info_label.setWordWrap(True)
-        ql.addWidget(self.network_info_label)
-
-        ql.addStretch(1)
-
+        # Clean compact golden pill row: Retake + Done + subtle countdown pill (keeps disco balls 100% clear!)
         btn_row = QHBoxLayout()
-        btn_row.setSpacing(10)
-        self.retake_btn = QPushButton("↺ Chụp lại")
-        self.retake_btn.setObjectName("DangerButton")
+        btn_row.addStretch(1)
+        btn_row.setSpacing(14)
+
+        self.retake_btn = QPushButton("↺")
+        self.retake_btn.setToolTip("Chụp lại")
+        self.retake_btn.setFixedSize(56, 52)
+        self.retake_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.retake_btn.setStyleSheet(
+            "background-color: #F7E8C5; color: #6E0B17; font-size: 22px; font-weight: 900; "
+            "border-radius: 26px; border: 3px solid #E5B34B;"
+        )
         self.retake_btn.clicked.connect(self._handle_retake)
         btn_row.addWidget(self.retake_btn)
 
-        self.done_btn = QPushButton("✓ Hoàn tất && Quay về")
-        self.done_btn.setObjectName("PrimaryButton")
+        self.done_btn = QPushButton("✓  XONG")
+        self.done_btn.setMinimumSize(170, 52)
+        self.done_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.done_btn.setStyleSheet(
+            "background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFF0B8, stop:1 #DDA032); "
+            "color: #540710; font-size: 17px; font-weight: 900; border-radius: 26px; "
+            "padding: 8px 26px; border: 3px solid #FFF9E2;"
+        )
         self.done_btn.clicked.connect(self._handle_done)
-        btn_row.addWidget(self.done_btn, 1)
-        ql.addLayout(btn_row)
+        btn_row.addWidget(self.done_btn)
 
-        content.addWidget(qr_card, 2)
-        root.addLayout(content, 1)
+        self.auto_return_label = QLabel("45s")
+        self.auto_return_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.auto_return_label.setFixedSize(64, 52)
+        self.auto_return_label.setStyleSheet(
+            "background-color: rgba(247, 232, 197, 0.92); color: #6B0A16; "
+            "border: 3px solid #E5B34B; border-radius: 26px; font-weight: 900; font-size: 14px;"
+        )
+        btn_row.addWidget(self.auto_return_label)
+
+        btn_row.addStretch(1)
+        root.addLayout(btn_row)
 
     def show_session_result(
         self,
@@ -116,51 +123,44 @@ class ResultView(QWidget):
         config: AppConfig,
         is_public_url: bool = True,
     ) -> None:
-        final_file = session_dir / metadata.final_photo
-        if final_file.is_file():
-            pm = QPixmap(str(final_file))
-            self.final_photo_label.setPixmap(
-                pm.scaled(580, 560, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        self._last_share_url = metadata.share_url
+        self.url_label.setText(metadata.share_url)
+
+        final_file = (session_dir / metadata.final_photo) if metadata.final_photo else None
+        is_landscape = False
+        if final_file is not None and final_file.is_file():
+            fpm = QPixmap(str(final_file))
+            is_landscape = fpm.width() > fpm.height()
+            max_w, max_h = (470, 350) if is_landscape else (210, 500)
+            self.photo_preview_label.setPixmap(
+                fpm.scaled(
+                    max_w,
+                    max_h,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
             )
         else:
-            self.final_photo_label.setText("Không tìm thấy file ảnh ghép.")
+            self.photo_preview_label.clear()
 
         qr_file = session_dir / metadata.qr_code_path
         if qr_file.is_file():
             qpm = QPixmap(str(qr_file))
+            qr_w, qr_h = (365, 435) if is_landscape else (390, 465)
             self.qr_image_label.setPixmap(
-                qpm.scaled(260, 260, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            )
-
-        self.url_label.setText(f"Phiên {metadata.session_id} • {metadata.share_url}")
-
-        if is_public_url or metadata.share_url.startswith("https://"):
-            self.network_info_label.setStyleSheet(
-                "background-color: #DCFCE7; color: #166534; padding: 10px; "
-                "border-radius: 10px; font-size: 13px; font-weight: 700;"
-            )
-            self.network_info_label.setText(
-                "🌐 Quét bằng camera điện thoại (hỗ trợ 4G/5G và mọi mạng Wi-Fi), "
-                "sau đó bấm nút LƯU ẢNH VỀ MÁY ngay nhé!"
+                qpm.scaled(
+                    qr_w,
+                    qr_h,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
             )
         else:
-            wifi_extra = ""
-            if config.sharing.wifi_ssid.strip():
-                wifi_extra = f"\nWi-Fi: {config.sharing.wifi_ssid.strip()}"
-                if config.sharing.wifi_password.strip():
-                    wifi_extra += f" (Mật khẩu: {config.sharing.wifi_password.strip()})"
-            self.network_info_label.setStyleSheet(
-                "background-color: #FEF3C7; color: #92400E; padding: 10px; "
-                "border-radius: 10px; font-size: 13px; font-weight: 600;"
-            )
-            self.network_info_label.setText(
-                "📶 Đang dùng chế độ dự phòng LAN: kết nối cùng Wi-Fi với laptop rồi quét mã QR."
-                + wifi_extra
-            )
+            self.qr_image_label.setText("...")
 
         self.retake_btn.setVisible(config.capture.allow_retake)
         self._seconds_left = config.capture.auto_return_sec
-        self.auto_return_label.setText(f"Tự quay về sau {self._seconds_left}s")
+        self.auto_return_label.setText(f"{self._seconds_left}s")
         self._timer.start()
 
     def stop_timer(self) -> None:
@@ -171,7 +171,7 @@ class ResultView(QWidget):
         if self._seconds_left <= 0:
             self._handle_done()
             return
-        self.auto_return_label.setText(f"Tự quay về sau {self._seconds_left}s")
+        self.auto_return_label.setText(f"{self._seconds_left}s")
 
     def _handle_done(self) -> None:
         self._timer.stop()

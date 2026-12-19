@@ -76,10 +76,10 @@ class AdminView(QWidget):
         top.setSpacing(10)
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
-        title = QLabel("⚙ BẢNG ĐIỀU KHIỂN QUẢN TRỊ (CANON PHOTOBOOTH)")
-        title.setStyleSheet("font-size: 20px; font-weight: 900; color: #FFFFFF;")
+        title = QLabel("✦ QUẢN TRỊ PHOTOBOOTH • THE LAST DANCE ✦")
+        title.setStyleSheet("font-family: Georgia, serif; font-size: 20px; font-weight: 900; color: #F6D582;")
         self.guest_state_label = QLabel("Trạng thái Cửa sổ Khách: Đang chờ ở màn hình START")
-        self.guest_state_label.setStyleSheet("font-size: 13px; font-weight: 600; color: #7DD3FC;")
+        self.guest_state_label.setStyleSheet("font-size: 13px; font-weight: 600; color: #EBD6B0;")
         title_col.addWidget(title)
         title_col.addWidget(self.guest_state_label)
         top.addLayout(title_col, 1)
@@ -130,7 +130,7 @@ class AdminView(QWidget):
         lv.setSpacing(12)
 
         hdr = QLabel("📷 MÁY ẢNH CANON EOS (USB + digiCamControl)")
-        hdr.setStyleSheet("font-size: 16px; font-weight: 800; color: #38BDF8;")
+        hdr.setStyleSheet("font-size: 16px; font-weight: 800; color: #F6D582;")
         lv.addWidget(hdr)
 
         form = QFormLayout()
@@ -148,6 +148,7 @@ class AdminView(QWidget):
         self.timeout_spin = QSpinBox()
         self.timeout_spin.setRange(5, 60)
         self.live_view_check = QCheckBox("Bật Live View từ máy ảnh Canon (qua Webserver 5513)")
+        self.autofocus_check = QCheckBox("Tự động lấy nét (AF) mỗi ảnh — nên TẮT và gạt lens sang MF")
         self.mirror_check = QCheckBox("Lật gương Live View (Mirror)")
 
         form.addRow("URL Webserver digiCamControl:", self.digicam_url_edit)
@@ -155,6 +156,7 @@ class AdminView(QWidget):
         form.addRow("", browse_dcc)
         form.addRow("Timeout chụp / tải ảnh (giây):", self.timeout_spin)
         form.addRow("", self.live_view_check)
+        form.addRow("", self.autofocus_check)
         form.addRow("", self.mirror_check)
         lv.addLayout(form)
 
@@ -174,18 +176,18 @@ class AdminView(QWidget):
         self.cam_info_label = QLabel("Trạng thái: chưa kiểm tra máy ảnh Canon")
         self.cam_info_label.setWordWrap(True)
         self.cam_info_label.setStyleSheet(
-            "background-color: rgba(15, 23, 42, 0.72); color: #7DD3FC; "
-            "border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px; "
+            "background-color: rgba(42, 6, 12, 0.78); color: #F5D37D; "
+            "border: 1px solid rgba(229, 179, 75, 0.45); border-radius: 10px; "
             "padding: 10px; font-weight: 600; font-size: 13px;"
         )
         lv.addWidget(self.cam_info_label)
 
         quick_tip = QLabel(
-            "💡 Nhanh cho ngày mai cắm máy:\n"
-            "1. Tắt Canon EOS Utility nếu đang chạy nền.\n"
-            "2. Cắm cáp USB Mini-B vào máy Canon và bật nguồn (chế độ M/Av).\n"
-            "3. Mở digiCamControl → File → Settings → Webserver → tick 'Use web server' (port 5513).\n"
-            "4. Bấm 'Kết nối máy ảnh Canon' ở trên."
+            "💡 Mẹo setup Canon Photobooth không lỗi AF:\n"
+            "1. Bật chế độ M, khẩu độ F4.0–F5.6, tốc 1/160, ISO Auto.\n"
+            "2. Nhờ 1 người đứng vào vạch chụp (~1.5m), lấy nét 1 lần rồi gạt công tắc trên lens sang MF.\n"
+            "3. Để TẮT ô 'Tự động lấy nét (AF) mỗi ảnh' để bấm là chụp ngay, không xoay lens.\n"
+            "4. Mở digiCamControl (Webserver cổng 5513, Transfer: Save to PC only)."
         )
         quick_tip.setWordWrap(True)
         quick_tip.setStyleSheet("color: #CBD5E1; font-size: 12px; line-height: 1.45;")
@@ -199,13 +201,13 @@ class AdminView(QWidget):
         rl.setContentsMargins(16, 16, 16, 16)
         rl.setSpacing(10)
         preview_hdr = QLabel("Live View từ máy ảnh Canon (đồng bộ với Cửa sổ Khách):")
-        preview_hdr.setStyleSheet("font-weight: 700; color: #E0F2FE;")
+        preview_hdr.setStyleSheet("font-weight: 700; color: #F5D37D;")
         rl.addWidget(preview_hdr)
         self.admin_live_label = QLabel("Chưa có tín hiệu từ máy ảnh Canon")
         self.admin_live_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.admin_live_label.setMinimumSize(460, 340)
         self.admin_live_label.setStyleSheet(
-            "background-color: #050B14; border-radius: 12px; color: #94A3B8;"
+            "background-color: #140204; border-radius: 12px; color: #C9A97C;"
         )
         rl.addWidget(self.admin_live_label, 1)
         layout.addWidget(right, 3)
@@ -260,7 +262,7 @@ class AdminView(QWidget):
         self.template_combo.currentIndexChanged.connect(self._update_template_info)
         self.template_info_label = QLabel()
         self.template_info_label.setWordWrap(True)
-        self.template_info_label.setStyleSheet("color: #7DD3FC; font-size: 13px;")
+        self.template_info_label.setStyleSheet("color: #F5D37D; font-size: 13px;")
 
         tpl_btns = QHBoxLayout()
         reload_tpl_btn = QPushButton("🔄 Tải lại danh sách khung")
@@ -399,6 +401,7 @@ class AdminView(QWidget):
         self.digicam_dir_edit.setText(cfg.camera.digicam_exe_dir)
         self.timeout_spin.setValue(cfg.camera.capture_timeout_sec)
         self.live_view_check.setChecked(cfg.camera.live_view_enabled)
+        self.autofocus_check.setChecked(cfg.camera.use_autofocus)
         self.mirror_check.setChecked(cfg.camera.mirror_preview)
 
         self.photo_count_spin.setValue(cfg.capture.photo_count)
@@ -441,6 +444,7 @@ class AdminView(QWidget):
         cfg.camera.digicam_exe_dir = self.digicam_dir_edit.text().strip()
         cfg.camera.capture_timeout_sec = self.timeout_spin.value()
         cfg.camera.live_view_enabled = self.live_view_check.isChecked()
+        cfg.camera.use_autofocus = self.autofocus_check.isChecked()
         cfg.camera.mirror_preview = self.mirror_check.isChecked()
 
         cfg.capture.photo_count = self.photo_count_spin.value()

@@ -1,4 +1,4 @@
-"""Loads template definitions, auto-detects transparent PNG slots, and provides sample frames."""
+"""Loads template definitions, auto-detects transparent PNG slots, and manages Prom frames."""
 
 from __future__ import annotations
 
@@ -18,11 +18,7 @@ logger = get_logger("imaging.templates")
 
 
 def detect_transparent_slots(png_path: Path, min_area_ratio: float = 0.03) -> list[PhotoSlot]:
-    """Detect rectangular transparent photo windows inside an RGBA PNG frame overlay.
-
-    Useful when dropping custom designed PNG frames into templates/.
-    Returns slots sorted top-to-bottom, then left-to-right.
-    """
+    """Detect rectangular/oval transparent photo windows inside an RGBA PNG frame overlay."""
     with Image.open(png_path) as img:
         rgba = np.asarray(img.convert("RGBA"))
     h, w = rgba.shape[:2]
@@ -38,12 +34,10 @@ def detect_transparent_slots(png_path: Path, min_area_ratio: float = 0.03) -> li
         bw = int(stats[lbl, cv2.CC_STAT_WIDTH])
         bh = int(stats[lbl, cv2.CC_STAT_HEIGHT])
         area = int(stats[lbl, cv2.CC_STAT_AREA])
-        # Exclude full-canvas outer border if it touches all 4 edges
         if area < min_area or (bw >= w - 4 and bh >= h - 4):
             continue
         raw_boxes.append((x, y, bw, bh))
 
-    # Sort row-major (bucket y by 50px tolerance so 2x2 grid rows stay left-to-right)
     raw_boxes.sort(key=lambda b: (b[1] // 50, b[0]))
     return [
         PhotoSlot(x=x, y=y, width=bw, height=bh, border_width=0, fit_mode="cover")
@@ -55,158 +49,126 @@ def ensure_default_assets(
     templates_dir: Path | None = None,
     assets_dir: Path | None = None,
 ) -> None:
-    """Create default logo and 4 distinct sample frames if missing."""
+    """Ensure default Prom emblem logo exists; only seed fallback frames if templates_dir is empty."""
     t_dir = templates_dir or (get_project_root() / "templates")
     a_dir = assets_dir or (get_project_root() / "assets")
     t_dir.mkdir(parents=True, exist_ok=True)
     a_dir.mkdir(parents=True, exist_ok=True)
 
     logo_path = a_dir / "logo_default.png"
-    if not logo_path.exists():
-        _create_default_logo(logo_path)
+    _create_prom_emblem_logo(logo_path)
 
-    _ensure_photostrip_template(
-        t_dir / "photostrip_classic",
-        template_id="photostrip_classic",
-        name="Khung Dọc Xanh Navy (Classic)",
-        bg_color="#0B192C",
-        border_color="#FFFFFF",
-        accent_rgba=(56, 189, 248, 220),
-        title_color="#FFFFFF",
-        date_color="#7DD3FC",
-    )
-    _ensure_photostrip_template(
-        t_dir / "photostrip_minimal_white",
-        template_id="photostrip_minimal_white",
-        name="Khung Dọc Trắng Tối Giản",
-        bg_color="#FFFFFF",
-        border_color="#E2E8F0",
-        accent_rgba=(15, 23, 42, 220),
-        title_color="#0F172A",
-        date_color="#475569",
-    )
-    _ensure_photostrip_template(
-        t_dir / "photostrip_pastel_pink",
-        template_id="photostrip_pastel_pink",
-        name="Khung Dọc Hồng Pastel",
-        bg_color="#FDF2F8",
-        border_color="#FBCFE8",
-        accent_rgba=(236, 72, 153, 210),
-        title_color="#831843",
-        date_color="#BE185D",
-    )
-    _ensure_grid_2x2_template(t_dir / "grid_2x2_modern")
+    # Only generate minimal fallback frames when templates_dir has zero templates (e.g., isolated tmp_path tests)
+    existing = [d for d in t_dir.iterdir() if d.is_dir() and (d / "template.json").is_file()]
+    if not existing:
+        _ensure_fallback_prom_template(
+            t_dir / "prom_night_1",
+            template_id="prom_night_1",
+            name="Prom Night NITC 2026 (Dọc 1 - Oval)",
+            bg_color="#FFFDF7",
+            layout_type="photostrip",
+        )
+        _ensure_fallback_prom_template(
+            t_dir / "prom_night_2",
+            template_id="prom_night_2",
+            name="Prom Night NITC 2026 (Dọc 2 - Disco)",
+            bg_color="#2A050A",
+            layout_type="photostrip",
+        )
+        _ensure_fallback_prom_template(
+            t_dir / "prom_night_3",
+            template_id="prom_night_3",
+            name="Prom Night NITC 2026 (Ngang 1 - Vintage)",
+            bg_color="#FFFDF7",
+            layout_type="grid_2x2",
+        )
+        _ensure_fallback_prom_template(
+            t_dir / "prom_night_4",
+            template_id="prom_night_4",
+            name="Prom Night NITC 2026 (Ngang 2 - Disco)",
+            bg_color="#2A050A",
+            layout_type="grid_2x2",
+        )
 
 
-def _create_default_logo(path: Path) -> None:
+def _create_prom_emblem_logo(path: Path) -> None:
+    """Create a velvet-crimson & champagne-gold disco star emblem."""
     size = 320
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    draw.ellipse([12, 12, size - 12, size - 12], fill=(14, 165, 233, 255), outline=(255, 255, 255, 255), width=10)
-    draw.ellipse([36, 36, size - 36, size - 36], fill=(11, 25, 44, 255))
-    draw.rounded_rectangle([84, 108, 236, 214], radius=22, outline=(255, 255, 255, 255), width=10)
-    draw.rounded_rectangle([128, 86, 192, 114], radius=8, fill=(255, 255, 255, 255))
-    draw.ellipse([124, 125, 196, 197], outline=(56, 189, 248, 255), width=10)
-    draw.ellipse([146, 147, 174, 175], fill=(255, 255, 255, 255))
+    # Outer champagne gold ring + deep burgundy velvet disc
+    draw.ellipse([10, 10, size - 10, size - 10], fill=(74, 8, 18, 255), outline=(229, 179, 75, 255), width=10)
+    draw.ellipse([28, 28, size - 28, size - 28], outline=(245, 224, 172, 190), width=3)
+    # Four-point gold sparkle star in center
+    cx, cy = size // 2, size // 2
+    outer_r, inner_r = 92, 24
+    star_pts = [
+        (cx, cy - outer_r),
+        (cx + inner_r, cy - inner_r),
+        (cx + outer_r, cy),
+        (cx + inner_r, cy + inner_r),
+        (cx, cy + outer_r),
+        (cx - inner_r, cy + inner_r),
+        (cx - outer_r, cy),
+        (cx - inner_r, cy - inner_r),
+    ]
+    draw.polygon(star_pts, fill=(242, 201, 107, 255), outline=(255, 245, 210, 255))
+    # Small accent sparkles
+    for sx, sy, sr in [(cx - 64, cy - 64, 14), (cx + 66, cy - 58, 12), (cx + 58, cy + 66, 14)]:
+        draw.polygon(
+            [(sx, sy - sr), (sx + sr // 3, sy - sr // 3), (sx + sr, sy), (sx + sr // 3, sy + sr // 3),
+             (sx, sy + sr), (sx - sr // 3, sy + sr // 3), (sx - sr, sy), (sx - sr // 3, sy - sr // 3)],
+            fill=(255, 240, 190, 230),
+        )
     img.save(path, format="PNG")
 
 
-def _ensure_photostrip_template(
+def _ensure_fallback_prom_template(
     folder: Path,
     template_id: str,
     name: str,
     bg_color: str,
-    border_color: str,
-    accent_rgba: tuple[int, int, int, int],
-    title_color: str,
-    date_color: str,
+    layout_type: str = "photostrip",
 ) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     json_path = folder / "template.json"
     overlay_path = folder / "overlay.png"
-
-    w, h = 900, 2700
-    slots = [
-        {"x": 70, "y": 140, "width": 760, "height": 500, "fit_mode": "cover"},
-        {"x": 70, "y": 672, "width": 760, "height": 500, "fit_mode": "cover"},
-        {"x": 70, "y": 1204, "width": 760, "height": 500, "fit_mode": "cover"},
-        {"x": 70, "y": 1736, "width": 760, "height": 500, "fit_mode": "cover"},
-    ]
-
+    if layout_type == "grid_2x2":
+        w, h = 1800, 1200
+        slots = [
+            {"x": 76, "y": 92, "width": 586, "height": 494, "fit_mode": "cover"},
+            {"x": 688, "y": 92, "width": 586, "height": 494, "fit_mode": "cover"},
+            {"x": 76, "y": 614, "width": 586, "height": 494, "fit_mode": "cover"},
+            {"x": 688, "y": 614, "width": 586, "height": 494, "fit_mode": "cover"},
+        ]
+    else:
+        w, h = 900, 2700
+        slots = [
+            {"x": 90, "y": 404, "width": 720, "height": 412, "fit_mode": "cover"},
+            {"x": 90, "y": 856, "width": 720, "height": 412, "fit_mode": "cover"},
+            {"x": 90, "y": 1308, "width": 720, "height": 412, "fit_mode": "cover"},
+            {"x": 90, "y": 1760, "width": 720, "height": 412, "fit_mode": "cover"},
+        ]
     if not json_path.exists():
         data: dict[str, Any] = {
             "template_id": template_id,
             "name": name,
-            "layout_type": "photostrip",
+            "layout_type": layout_type,
             "canvas_width": w,
             "canvas_height": h,
             "background_color": bg_color,
             "photo_count": 4,
-            "spacing": 32,
-            "photo_border_width": 8,
-            "photo_border_color": border_color,
+            "spacing": 0,
+            "photo_border_width": 0,
+            "photo_border_color": "#E5B34B",
             "overlay_file": "overlay.png",
-            "logo_box": [375, 2275, 150, 150],
-            "title_pos": [450, 2465],
-            "title_font_size": 42,
-            "title_color": title_color,
-            "date_pos": [450, 2540],
-            "date_font_size": 26,
-            "date_color": date_color,
             "slots": slots,
         }
         json_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
     if not overlay_path.exists():
         overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(overlay)
-        draw.rectangle([20, 20, w - 20, h - 20], outline=accent_rgba, width=6)
-        draw.rounded_rectangle([270, 56, 630, 88], radius=16, fill=accent_rgba)
-        overlay.save(overlay_path, format="PNG")
-
-
-def _ensure_grid_2x2_template(folder: Path) -> None:
-    folder.mkdir(parents=True, exist_ok=True)
-    json_path = folder / "template.json"
-    overlay_path = folder / "overlay.png"
-
-    w, h = 1800, 1200
-    slots = [
-        {"x": 64, "y": 190, "width": 814, "height": 458, "fit_mode": "cover"},
-        {"x": 922, "y": 190, "width": 814, "height": 458, "fit_mode": "cover"},
-        {"x": 64, "y": 684, "width": 814, "height": 458, "fit_mode": "cover"},
-        {"x": 922, "y": 684, "width": 814, "height": 458, "fit_mode": "cover"},
-    ]
-
-    if not json_path.exists():
-        data: dict[str, Any] = {
-            "template_id": "grid_2x2_modern",
-            "name": "Lưới 2x2 Ngang (Modern Blue)",
-            "layout_type": "grid_2x2",
-            "canvas_width": w,
-            "canvas_height": h,
-            "background_color": "#F8FAFC",
-            "photo_count": 4,
-            "spacing": 36,
-            "photo_border_width": 8,
-            "photo_border_color": "#0EA5E9",
-            "overlay_file": "overlay.png",
-            "logo_box": [64, 30, 126, 126],
-            "title_pos": [216, 46],
-            "title_font_size": 46,
-            "title_color": "#0B192C",
-            "date_pos": [216, 108],
-            "date_font_size": 26,
-            "date_color": "#0284C7",
-            "slots": slots,
-        }
-        json_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    if not overlay_path.exists():
-        overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(overlay)
-        draw.rectangle([18, 18, w - 18, h - 18], outline=(11, 25, 44, 210), width=8)
-        draw.line([(64, 168), (w - 64, 168)], fill=(14, 165, 233, 200), width=4)
+        draw.rectangle([18, 18, w - 18, h - 18], outline=(229, 179, 75, 230), width=8)
         overlay.save(overlay_path, format="PNG")
 
 
@@ -236,7 +198,6 @@ def load_template(template_dir: Path) -> TemplateConfig:
         if candidate.is_file():
             overlay_path = str(candidate)
 
-    # Auto-detect slots if template.json omitted them and overlay.png has transparent windows
     if not slots and overlay_path:
         slots = detect_transparent_slots(Path(overlay_path))
 
@@ -260,10 +221,10 @@ def load_template(template_dir: Path) -> TemplateConfig:
         logo_box=logo_box,  # type: ignore[arg-type]
         title_pos=title_pos,
         title_font_size=int(raw.get("title_font_size", 40)),
-        title_color=str(raw.get("title_color", "#0B192C")),
+        title_color=str(raw.get("title_color", "#4A0912")),
         date_pos=date_pos,
         date_font_size=int(raw.get("date_font_size", 24)),
-        date_color=str(raw.get("date_color", "#334155")),
+        date_color=str(raw.get("date_color", "#8B5E1A")),
         spacing=int(raw.get("spacing", 24)),
         photo_border_width=int(raw.get("photo_border_width", 0)),
         photo_border_color=str(raw.get("photo_border_color", "#FFFFFF")),

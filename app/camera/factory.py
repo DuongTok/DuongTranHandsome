@@ -16,6 +16,7 @@ def create_camera_provider(camera_cfg: CameraConfig) -> CameraProvider:
             digicam_url=camera_cfg.digicam_url,
             digicam_exe_dir=camera_cfg.digicam_exe_dir,
             live_view_enabled=camera_cfg.live_view_enabled,
+            use_autofocus=camera_cfg.use_autofocus,
             capture_timeout_sec=camera_cfg.capture_timeout_sec,
             mirror_preview=camera_cfg.mirror_preview,
         )

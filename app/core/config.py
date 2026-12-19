@@ -29,6 +29,7 @@ class CameraConfig:
     digicam_url: str = "http://127.0.0.1:5513"
     digicam_exe_dir: str = ""
     live_view_enabled: bool = True
+    use_autofocus: bool = False  # False = capturenoaf (khuyên dùng cùng MF cho Photobooth, không bị xoay lens/lỗi 8D01)
     capture_timeout_sec: int = 15
     mirror_preview: bool = False
     frame_width: int = 1280
@@ -37,7 +38,7 @@ class CameraConfig:
 
 @dataclass
 class CaptureConfig:
-    photo_count: int = 4
+    photo_count: int = 6
     initial_countdown_sec: int = 3
     interval_sec: int = 5
     allow_retake: bool = True
@@ -61,8 +62,8 @@ class SharingConfig:
 class UIConfig:
     fullscreen: bool = False
     admin_pin: str = "1234"
-    accent_color: str = "#0EA5E9"
-    primary_dark: str = "#0B192C"
+    accent_color: str = "#E5B34B"
+    primary_dark: str = "#2B0409"
 
 
 def _filter_dataclass_fields(cls, raw: dict[str, Any]) -> dict[str, Any]:
@@ -72,7 +73,7 @@ def _filter_dataclass_fields(cls, raw: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass
 class AppConfig:
-    event_name: str = "DIGITAL PHOTOBOOTH 2026"
+    event_name: str = "THE LAST DANCE • PROM NIGHT NITC 2026"
     event_folder: str = "NITC_Event_2026"
     # Để trống = mỗi lượt chụp tự in ngày hôm nay (xem effective_event_date).
     # Không lưu ngày cụ thể làm mặc định, kẻo config.json giữ mãi ngày đầu tiên mở app.
@@ -80,7 +81,7 @@ class AppConfig:
     storage_root: str = "Photobooth"
     templates_dir: str = "templates"
     logo_path: str = "assets/logo_default.png"
-    active_template_id: str = "photostrip_classic"
+    active_template_id: str = "prom_night_1"
     camera: CameraConfig = field(default_factory=CameraConfig)
     capture: CaptureConfig = field(default_factory=CaptureConfig)
     sharing: SharingConfig = field(default_factory=SharingConfig)

@@ -49,6 +49,7 @@ class PhotoboothController(QObject):
         self._capture_worker: CaptureSessionWorker | None = None
         self._finalize_worker: FinalizeSessionWorker | None = None
         self._pending_session: tuple[SessionMetadata, Path, list[Path]] | None = None
+        self._selected_photos: list[Path] | None = None
         self._last_session_dir: Path | None = None
         self._shutting_down = False
 
@@ -89,6 +90,8 @@ class PhotoboothController(QObject):
 
     def _wire_signals(self) -> None:
         self.guest_window.start_requested.connect(self.start_capture_session)
+        self.guest_window.photos_confirmed.connect(self._on_photos_confirmed)
+        self.guest_window.back_to_photos_requested.connect(self._on_back_to_photos)
         self.guest_window.frame_confirmed.connect(self._on_frame_confirmed)
         self.guest_window.done_requested.connect(self._return_to_kiosk)
         self.guest_window.retake_requested.connect(self._handle_retake)
@@ -237,6 +240,7 @@ class PhotoboothController(QObject):
             )
             return
         self._pending_session = None
+        self._selected_photos = None
         self._return_to_kiosk()
 
     def start_capture_session(self) -> None:
@@ -253,6 +257,7 @@ class PhotoboothController(QObject):
             return
 
         self._pending_session = None
+        self._selected_photos = None
         self.guest_window.show_capture(self.config.capture.photo_count)
         self.admin_view.set_guest_status(f"Đang chụp (0/{self.config.capture.photo_count})")
 
@@ -287,21 +292,70 @@ class PhotoboothController(QObject):
         self.guest_window.capture_view.on_photo_saved(shot_num, path)
         self.admin_view.set_guest_status(f"Đã chụp {shot_num}/{total} ảnh")
 
+    def _required_frame_slots(self) -> int:
+        if not self.templates:
+            return 4
+        slot_counts = [len(t.slots) for t in self.templates.values() if t.slots]
+        return min(slot_counts) if slot_counts else 4
+
     def _on_capture_completed(
         self, metadata: SessionMetadata, session_dir_str: str, photo_path_strs: list
     ) -> None:
         session_dir = Path(session_dir_str)
         photo_paths = [Path(p) for p in photo_path_strs]
         self._pending_session = (metadata, session_dir, photo_paths)
+        self._selected_photos = None
         self.templates = discover_templates(self.config.resolve_path(self.config.templates_dir))
+
+        target_slots = self._required_frame_slots()
+        if len(photo_paths) > target_slots:
+            self.admin_view.set_guest_status(
+                f"Khách đang chọn {target_slots}/{len(photo_paths)} ảnh ưng ý ({metadata.session_id})"
+            )
+            self.guest_window.show_photo_select(photo_paths, target_slots, self.config)
+            return
 
         if self.config.capture.select_frame_after_capture and len(self.templates) >= 1:
             self.admin_view.set_guest_status(f"Khách đang chọn khung ({metadata.session_id})")
-            self.guest_window.show_frame_select(photo_paths, self.templates, self.config)
+            self.guest_window.show_frame_select(
+                photo_paths, self.templates, self.config, can_reselect_photos=False
+            )
         else:
             default_tpl = self._get_active_template()
             self.guest_window.capture_view.on_composing()
             self._start_finalize(default_tpl.template_id)
+
+    def _on_photos_confirmed(self, chosen_paths: list) -> None:
+        if self._pending_session is None:
+            return
+        metadata, _session_dir, all_paths = self._pending_session
+        self._selected_photos = [Path(p) for p in chosen_paths]
+        if self.config.capture.select_frame_after_capture and len(self.templates) >= 1:
+            self.admin_view.set_guest_status(f"Khách đang chọn khung ({metadata.session_id})")
+            self.guest_window.show_frame_select(
+                self._selected_photos,
+                self.templates,
+                self.config,
+                can_reselect_photos=len(all_paths) > self._required_frame_slots(),
+            )
+        else:
+            default_tpl = self._get_active_template()
+            self._start_finalize(default_tpl.template_id)
+
+    def _on_back_to_photos(self) -> None:
+        if self._pending_session is None:
+            return
+        metadata, _session_dir, all_paths = self._pending_session
+        target_slots = self._required_frame_slots()
+        self.admin_view.set_guest_status(
+            f"Khách chọn lại {target_slots}/{len(all_paths)} ảnh ({metadata.session_id})"
+        )
+        self.guest_window.show_photo_select(
+            all_paths,
+            target_slots,
+            self.config,
+            preselected=self._selected_photos,
+        )
 
     def _on_frame_confirmed(self, template_id: str) -> None:
         self._start_finalize(template_id)
@@ -313,13 +367,14 @@ class PhotoboothController(QObject):
             return
 
         metadata, session_dir, photo_paths = self._pending_session
+        chosen = self._selected_photos or photo_paths
         tpl = self.templates.get(template_id) or self._get_active_template()
         self.admin_view.set_guest_status(f"Đang ghép khung '{tpl.name}' và tạo mã QR Public...")
 
         worker = FinalizeSessionWorker(
             metadata=metadata,
             session_dir=session_dir,
-            photo_paths=photo_paths,
+            photo_paths=chosen,
             template=tpl,
             config=self.config,
             session_manager=self.session_manager,
@@ -334,6 +389,7 @@ class PhotoboothController(QObject):
 
     def _on_session_completed(self, metadata: SessionMetadata, session_dir_str: str) -> None:
         self._pending_session = None
+        self._selected_photos = None
         self._last_session_dir = Path(session_dir_str)
         self.sound.play("complete")
         is_pub = metadata.share_url.startswith("https://")
@@ -343,6 +399,7 @@ class PhotoboothController(QObject):
 
     def _on_session_failed(self, error_msg: str, preserved_paths: list) -> None:
         self._pending_session = None
+        self._selected_photos = None
         preserved_note = (
             f"\n\nĐã sao lưu an toàn {len(preserved_paths)} ảnh gốc đã chụp."
             if preserved_paths
@@ -366,6 +423,7 @@ class PhotoboothController(QObject):
                 logger.warning("Could not mark session as retaken: %s", exc)
         self._last_session_dir = None
         self._pending_session = None
+        self._selected_photos = None
         self._return_to_kiosk()
         self.start_capture_session()
 

@@ -1,18 +1,43 @@
 {
   "template_id": "prom_night_1",
-  "name": "Prom Night NITC 2026 (Mẫu 1)",
+  "name": "Prom Night NITC 2026 (Dọc 1 - Oval)",
   "layout_type": "photostrip",
   "canvas_width": 900,
   "canvas_height": 2700,
-  "background_color": "#000000",
-  "photo_count": 3,
+  "background_color": "#FFFDF7",
+  "photo_count": 4,
   "spacing": 0,
   "photo_border_width": 0,
   "photo_border_color": "#FFFFFF",
   "overlay_file": "overlay.png",
   "slots": [
-    { "x": 90, "y": 405, "width": 720, "height": 561, "fit_mode": "cover" },
-    { "x": 90, "y": 1034, "width": 720, "height": 561, "fit_mode": "cover" },
-    { "x": 90, "y": 1666, "width": 720, "height": 561, "fit_mode": "cover" }
+    {
+      "x": 124,
+      "y": 718,
+      "width": 650,
+      "height": 330,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 124,
+      "y": 1072,
+      "width": 650,
+      "height": 330,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 124,
+      "y": 1426,
+      "width": 650,
+      "height": 330,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 124,
+      "y": 1780,
+      "width": 650,
+      "height": 330,
+      "fit_mode": "cover"
+    }
   ]
 }

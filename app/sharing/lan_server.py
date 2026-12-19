@@ -25,182 +25,73 @@ _DOWNLOAD_PAGE_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{ event_name }} - Nhận ảnh Photobooth</title>
+  <title>The Last Dance • Prom Night NITC 2026</title>
   <style>
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: linear-gradient(160deg, #0B192C 0%, #1E3A5F 100%);
-      color: #F8FAFC;
       min-height: 100vh;
-      padding: 18px 14px 44px;
-    }
-    .container {
-      max-width: 560px;
-      margin: 0 auto;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(125, 211, 252, 0.25);
-      border-radius: 22px;
-      padding: 20px;
-      backdrop-filter: blur(8px);
-    }
-    h1 { margin: 0 0 6px; font-size: 1.35rem; text-align: center; color: #FFFFFF; }
-    .meta { text-align: center; color: #BAE6FD; font-size: 0.9rem; margin-bottom: 16px; }
-    .preview-wrap {
-      background: #091322;
-      border-radius: 14px;
-      padding: 10px;
-      text-align: center;
-      margin-bottom: 16px;
-    }
-    .preview-wrap img {
-      max-width: 100%;
-      max-height: 70vh;
-      border-radius: 10px;
-      display: inline-block;
-    }
-    .btn-primary {
-      display: block;
-      width: 100%;
-      padding: 16px;
-      border: none;
-      border-radius: 14px;
-      background: #0EA5E9;
-      color: #FFFFFF;
-      font-weight: 800;
-      font-size: 1.08rem;
-      text-align: center;
-      text-decoration: none;
-      margin-bottom: 10px;
-      cursor: pointer;
-      box-shadow: 0 8px 20px rgba(14, 165, 233, 0.35);
-    }
-    .btn-primary:active { transform: scale(0.98); }
-    .btn-share {
-      display: none;
-      width: 100%;
-      padding: 13px;
-      border: 1px solid rgba(125, 211, 252, 0.45);
-      border-radius: 14px;
-      background: rgba(56, 189, 248, 0.18);
-      color: #E0F2FE;
-      font-weight: 700;
-      font-size: 0.98rem;
-      text-align: center;
-      margin-bottom: 16px;
-      cursor: pointer;
-    }
-    .originals-title {
-      font-size: 0.95rem;
-      font-weight: 700;
-      color: #E0F2FE;
-      margin: 14px 0 10px;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top, #B01528 0%, #7C0D1B 55%, #4F060F 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 14px 28px;
     }
     .card {
-      background: rgba(15, 23, 42, 0.72);
-      border-radius: 12px;
+      width: 100%;
+      max-width: 430px;
+      background: #F7E8C5;
+      border: 4px solid #E5B34B;
+      border-radius: 26px;
+      padding: 16px;
+      box-shadow: 0 22px 50px rgba(45, 3, 8, 0.52);
+      text-align: center;
+    }
+    .frame-box {
+      background: #FFFDF7;
       padding: 8px;
+      border-radius: 18px;
+      border: 2px solid #D9A441;
+      margin-bottom: 16px;
+    }
+    .frame-box img {
+      display: block;
+      margin: 0 auto;
+      max-width: 100%;
+      max-height: 74vh;
+      border-radius: 10px;
+    }
+    .btn-save {
+      display: block;
+      width: 100%;
+      padding: 16px 20px;
+      border: 2px solid #FFF7D6;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #FCE39A 0%, #D9962B 100%);
+      color: #540710;
+      font-weight: 900;
+      font-size: 1.1rem;
+      letter-spacing: 0.6px;
       text-align: center;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-    .card img {
-      width: 100%;
-      height: 120px;
-      object-fit: cover;
-      border-radius: 8px;
-      margin-bottom: 6px;
-    }
-    .btn-small {
-      display: inline-block;
-      width: 100%;
-      padding: 8px 6px;
-      border-radius: 8px;
-      background: rgba(56, 189, 248, 0.22);
-      color: #E0F2FE;
-      font-size: 0.85rem;
-      font-weight: 600;
       text-decoration: none;
+      cursor: pointer;
+      box-shadow: 0 10px 22px rgba(120, 20, 25, 0.25);
     }
-    .note {
-      margin-top: 16px;
-      font-size: 0.82rem;
-      color: #CBD5E1;
-      text-align: center;
-      line-height: 1.45;
-    }
+    .btn-save:active { transform: scale(0.98); }
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1>{{ event_name }}</h1>
-    <div class="meta">Phiên chụp: {{ session_id }} &bull; {{ created_at }}</div>
-
+  <div class="card">
     {% if has_final %}
-    <div class="preview-wrap">
-      <img id="finalImg" src="/s/{{ token }}/final" alt="Ảnh Photobooth đã ghép" />
+    <div class="frame-box">
+      <img src="/s/{{ token }}/final" alt="Prom Night NITC 2026" />
     </div>
-    <a class="btn-primary" href="/s/{{ token }}/final?download=1" download="photobooth_{{ session_id }}.jpg">
-      ⬇ LƯU ẢNH VỀ MÁY (DOWNLOAD PHOTO)
+    <a class="btn-save" href="/s/{{ token }}/final?download=1" download="prom_night_{{ session_id }}.jpg">
+      ⬇ LƯU ẢNH
     </a>
-    <button id="shareBtn" class="btn-share" type="button">
-      📤 Lưu thẳng vào Thư viện ảnh / Chia sẻ
-    </button>
     {% endif %}
-
-    {% if originals %}
-    <div class="originals-title">Ảnh gốc trong lượt chụp ({{ originals|length }} ảnh):</div>
-    <div class="grid">
-      {% for name in originals %}
-      <div class="card">
-        <img src="/s/{{ token }}/original/{{ name }}" alt="{{ name }}" />
-        <a class="btn-small" href="/s/{{ token }}/original/{{ name }}?download=1" download="{{ session_id }}_{{ name }}">
-          ⬇ Lưu {{ name }}
-        </a>
-      </div>
-      {% endfor %}
-    </div>
-    {% endif %}
-
-    <div class="note">
-      Hãy bấm nút <b>LƯU ẢNH VỀ MÁY</b> ngay để lưu ảnh vào điện thoại.<br />
-      Trên iPhone (Safari), bạn cũng có thể nhấn giữ vào ảnh rồi chọn <b>Lưu vào Ảnh</b>.
-    </div>
   </div>
-
-  <script>
-    (function () {
-      const shareBtn = document.getElementById("shareBtn");
-      if (!shareBtn || !navigator.share || !navigator.canShare) return;
-      shareBtn.style.display = "block";
-      shareBtn.addEventListener("click", async () => {
-        try {
-          shareBtn.disabled = true;
-          shareBtn.textContent = "Đang chuẩn bị ảnh...";
-          const res = await fetch("/s/{{ token }}/final");
-          const blob = await res.blob();
-          const file = new File([blob], "photobooth_{{ session_id }}.jpg", { type: "image/jpeg" });
-          if (navigator.canShare({ files: [file] })) {
-            await navigator.share({ files: [file], title: "{{ event_name }}" });
-          } else {
-            window.location.href = "/s/{{ token }}/final?download=1";
-          }
-        } catch (err) {
-          if (err && err.name !== "AbortError") {
-            window.location.href = "/s/{{ token }}/final?download=1";
-          }
-        } finally {
-          shareBtn.disabled = false;
-          shareBtn.textContent = "📤 Lưu thẳng vào Thư viện ảnh / Chia sẻ";
-        }
-      });
-    })();
-  </script>
 </body>
 </html>
 """
@@ -210,8 +101,8 @@ _RETAKEN_PAGE = (
     '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8" />'
     '<meta name="viewport" content="width=device-width, initial-scale=1.0" />'
     '<title>Lượt chụp đã được chụp lại</title></head>'
-    '<body style="font-family:sans-serif;background:#0B192C;color:#F8FAFC;text-align:center;padding:40px 18px">'
-    '<h2>Lượt chụp này đã được chụp lại</h2>'
+    '<body style="font-family:sans-serif;background:#2B0409;color:#F7EBD2;text-align:center;padding:40px 18px">'
+    '<h2 style="color:#F4CE74">Lượt chụp này đã được chụp lại</h2>'
     '<p>Vui lòng quét <b>mã QR mới</b> trên màn hình Photobooth để nhận ảnh.</p></body></html>'
 )
 

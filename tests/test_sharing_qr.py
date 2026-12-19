@@ -57,7 +57,7 @@ def test_public_qr_url_and_save_photo_page(tmp_path: Path):
     )
     sm = SessionManager(cfg, base_dir=tmp_path)
     templates = discover_templates(tmp_path / "templates")
-    tpl = templates["photostrip_classic"]
+    tpl = templates["prom_night_1"]
     compositor = PhotoCompositor()
 
     cam = MockCameraProvider(width=640, height=480)
@@ -83,11 +83,11 @@ def test_public_qr_url_and_save_photo_page(tmp_path: Path):
     resp_a = client.get(f"/s/{meta_a.token}")
     assert resp_a.status_code == 200
     body_a = resp_a.data.decode("utf-8")
-    assert meta_a.session_id in body_a
-    assert meta_b.session_id not in body_a
-    assert "LƯU ẢNH VỀ MÁY" in body_a
-    assert "DOWNLOAD PHOTO" in body_a
-    assert "navigator.share" in body_a
+    assert meta_a.token in body_a
+    assert meta_b.token not in body_a
+    assert "LƯU ẢNH" in body_a
+    assert "The Last Dance" in body_a
+    assert "original_01.jpg" not in body_a  # Clean page: only 1 framed photo + Save button
 
     dl_final = client.get(f"/s/{meta_a.token}/final?download=1")
     assert dl_final.status_code == 200

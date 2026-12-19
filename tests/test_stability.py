@@ -28,7 +28,7 @@ def test_stability_25_consecutive_sessions(tmp_path: Path):
 
     sm = SessionManager(cfg, base_dir=tmp_path)
     templates = discover_templates(tmp_path / "templates")
-    tpl = templates["grid_2x2_modern"]
+    tpl = templates["prom_night_2"]
     compositor = PhotoCompositor()
     engine = CaptureEngine(sm, sleep_fn=lambda _s: None)
 

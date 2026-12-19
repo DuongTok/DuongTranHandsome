@@ -1,0 +1,43 @@
+{
+  "template_id": "prom_night_3",
+  "name": "Prom Night NITC 2026 (Ngang 1 - Vintage)",
+  "layout_type": "grid_2x2",
+  "canvas_width": 1800,
+  "canvas_height": 1200,
+  "background_color": "#FFFDF7",
+  "photo_count": 4,
+  "spacing": 0,
+  "photo_border_width": 0,
+  "photo_border_color": "#FFFFFF",
+  "overlay_file": "overlay.png",
+  "slots": [
+    {
+      "x": 76,
+      "y": 92,
+      "width": 586,
+      "height": 494,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 688,
+      "y": 92,
+      "width": 586,
+      "height": 494,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 76,
+      "y": 614,
+      "width": 586,
+      "height": 494,
+      "fit_mode": "cover"
+    },
+    {
+      "x": 688,
+      "y": 614,
+      "width": 586,
+      "height": 494,
+      "fit_mode": "cover"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "event_name": "DIGITAL PHOTOBOOTH 2026",
+  "event_name": "THE LAST DANCE • PROM NIGHT NITC 2026",
   "event_folder": "NITC_Event_2026",
   "event_date": "",
   "storage_root": "Photobooth",
@@ -12,13 +12,14 @@
     "digicam_url": "http://127.0.0.1:5513",
     "digicam_exe_dir": "",
     "live_view_enabled": true,
+    "use_autofocus": false,
     "capture_timeout_sec": 15,
     "mirror_preview": false,
     "frame_width": 1280,
     "frame_height": 720
   },
   "capture": {
-    "photo_count": 3,
+    "photo_count": 6,
     "initial_countdown_sec": 3,
     "interval_sec": 5,
     "allow_retake": true,
@@ -38,7 +39,7 @@
   "ui": {
     "fullscreen": false,
     "admin_pin": "1234",
-    "accent_color": "#0EA5E9",
-    "primary_dark": "#0B192C"
+    "accent_color": "#E5B34B",
+    "primary_dark": "#6B0A16"
   }
 }
